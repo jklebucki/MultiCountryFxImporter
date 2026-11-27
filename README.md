@@ -65,6 +65,20 @@ shared by the API and the Worker. Import history stays in `import-history.db`.
 * Until the API has done that, the Worker reads `worker-schedule.json` read-only.
 * `build_all.sh` keeps `importer.db`, `import-history.db` and `keys/` across deployments.
 
+## Deployment (`build_all.sh`)
+
+Run on the server from the repository checkout: `sudo ./build_all.sh`. The script
+
+1. pulls (`--ff-only`) and re-runs itself from the pulled revision,
+2. publishes the API and the Worker into `.publish-staging/` while the services keep running (a failed build changes nothing),
+3. stops the services and carries over everything in `publish/` except the two application directories
+   (`worker-schedule.json`, `*.db`, `keys/`, …) plus `logs/` and the legacy `worker-run-state.json` of each application,
+4. moves `publish/` to `.publish-previous/` and the staging build to `publish/`,
+5. refreshes the systemd units, starts the API, waits until it answers on port 5999 and then starts the Worker.
+
+`appsettings*.json` always come from the repository. `sudo ./build_all.sh --rollback` restores `.publish-previous/`
+(build and data as they were before the deployment); `--skip-pull` publishes the current checkout.
+
 ## IFS Environments
 
 IFS environments and their connection to the CurrencyRates API (AJKCloudBridge) are configured in the application
@@ -83,7 +97,7 @@ Rules: imports into unknown or disabled environments are rejected; an environmen
 disabled or removed. When the configuration database is created, `CurrencyRatesApi:AvailableEnvironments`,
 `DefaultIfsEnvironment` and `BaseUrl` from appsettings fill in what the legacy JSON file does not have; after that they are only a fallback.
 
-> Keep `keys/` when redeploying (`build_all.sh` backs it up and restores it) and readable only by the service account.
+> Keep `keys/` when redeploying (`build_all.sh` carries it over) and readable only by the service account.
 > Without it the stored secrets cannot be decrypted and must be entered again. On Linux the key files are not encrypted at rest.
 
 ## Company Import Profiles

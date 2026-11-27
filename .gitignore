@@ -733,6 +733,9 @@ worker-schedule.json
 # Ignore deployment backup directories
 .deploy-config-backup/
 .deploy-logs-backup/
+.publish-staging/
+.publish-previous/
+.publish-failed/
 
 # Ignore user secrets
 **/secrets.json

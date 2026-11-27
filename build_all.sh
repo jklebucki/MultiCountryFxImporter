@@ -1,12 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Build and deploy the API and the Worker on the server (Ubuntu, systemd).
+#
+# Order of work, so a failed step never leaves production down:
+#   1. git pull (fast-forward only) and re-run the updated script,
+#   2. dotnet publish into a staging directory while the services keep running,
+#   3. stop the services, carry the runtime data over into the staging directory,
+#   4. swap: publish -> .publish-previous (kept for --rollback), staging -> publish,
+#   5. refresh the systemd units, start the API, wait until it answers, start the Worker.
+#
+# Runtime data lives in publish/ next to the two application directories (worker-schedule.json,
+# importer.db, import-history.db, auth.db, keys/ ...) and is carried over as a whole. Per application only
+# logs/ and the legacy worker-run-state.json are carried over; appsettings*.json always come from the repo.
+
+SERVICES=(multicountryfx-api.service multicountryfx-worker.service)
+API_SERVICE="multicountryfx-api.service"
+WORKER_SERVICE="multicountryfx-worker.service"
+API_PROJECT_DIR="MultiCountryFxImporter.Api"
+WORKER_PROJECT_DIR="MultiCountryFxImporter.Worker"
+API_HEALTH_URL="http://127.0.0.1:5999/"
+API_START_TIMEOUT_SECONDS=90
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="${ROOT_DIR}/$(basename "${BASH_SOURCE[0]}")"
+PUBLISH_DIR="${ROOT_DIR}/publish"
+STAGING_DIR="${ROOT_DIR}/.publish-staging"
+PREVIOUS_DIR="${ROOT_DIR}/.publish-previous"
+FAILED_DIR="${ROOT_DIR}/.publish-failed"
+REPO_BACKUP_DIR="${ROOT_DIR}/.deploy-config-backup"
+SETUP_SCRIPT="${ROOT_DIR}/scripts/setup-services.sh"
+# The tracked worker-schedule.json in the repo root is only a sample; the live one is publish/worker-schedule.json.
+TRACKED_SCHEDULE="worker-schedule.json"
+# Kept from the previous deployment inside each application directory.
+APP_CARRY_OVER=(logs worker-run-state.json)
+
 show_help() {
   cat <<'EOF'
-Build and deploy all services (API + Worker).
+Build and deploy all services (API + Worker). Run as root (sudo).
 
 Usage:
-  ./build_all.sh
+  sudo ./build_all.sh             pull, publish, swap and restart
+  sudo ./build_all.sh --skip-pull publish the current checkout without pulling
+  sudo ./build_all.sh --rollback  restore the previous deployment (.publish-previous)
   ./build_all.sh -h
 
 Useful commands:
@@ -19,250 +55,200 @@ Useful commands:
 EOF
 }
 
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  show_help
-  exit 0
-fi
+git_repo() {
+  git -c "safe.directory=${ROOT_DIR}" -C "${ROOT_DIR}" "$@"
+}
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PUBLISH_DIR="${ROOT_DIR}/publish"
-SETUP_SCRIPT="${ROOT_DIR}/scripts/setup-services.sh"
-WORKER_PUBLISH_DIR="${PUBLISH_DIR}/MultiCountryFxImporter.Worker"
-CONFIG_BACKUP_DIR="${ROOT_DIR}/.deploy-config-backup/worker"
-LOGS_BACKUP_DIR="${ROOT_DIR}/.deploy-logs-backup/worker"
-WORKER_LOGS_DIR="${WORKER_PUBLISH_DIR}/logs"
-WORKER_SCHEDULE_FILE="${ROOT_DIR}/worker-schedule.json"
-WORKER_SCHEDULE_PUBLISH_FILE="${PUBLISH_DIR}/worker-schedule.json"
-WORKER_SCHEDULE_BACKUP="${CONFIG_BACKUP_DIR}/worker-schedule.json"
-WORKER_RUN_STATE_FILE="${ROOT_DIR}/worker-run-state.json"
-WORKER_RUN_STATE_PUBLISH_FILE="${PUBLISH_DIR}/worker-run-state.json"
-WORKER_RUN_STATE_BACKUP="${CONFIG_BACKUP_DIR}/worker-run-state.json"
-AUTH_DB_PUBLISH_FILE="${PUBLISH_DIR}/auth.db"
-AUTH_DB_BACKUP="${CONFIG_BACKUP_DIR}/auth.db"
-AUTH_DB_WAL_BACKUP="${CONFIG_BACKUP_DIR}/auth.db-wal"
-AUTH_DB_SHM_BACKUP="${CONFIG_BACKUP_DIR}/auth.db-shm"
-# Import history (SQLite) and the key ring that encrypts IFS environment secrets live next to worker-schedule.json.
-# Losing the key ring makes the stored secrets unreadable, so both are kept across deployments.
-IMPORT_HISTORY_DB_PUBLISH_FILE="${PUBLISH_DIR}/import-history.db"
-# Import configuration (IFS environments, companies, worker schedule) and worker run state.
-IMPORTER_DB_PUBLISH_FILE="${PUBLISH_DIR}/importer.db"
-KEYS_PUBLISH_DIR="${PUBLISH_DIR}/keys"
-KEYS_BACKUP_DIR="${CONFIG_BACKUP_DIR}/keys"
-WORKER_CONFIG_FILES=(
-  "appsettings.json"
-  "appsettings.Production.json"
-  "appsettings.Development.json"
-)
-
-backup_worker_config() {
-  if [[ ! -d "${WORKER_PUBLISH_DIR}" ]]; then
-    return
-  fi
-  mkdir -p "${CONFIG_BACKUP_DIR}"
-  for file in "${WORKER_CONFIG_FILES[@]}"; do
-    if [[ -f "${WORKER_PUBLISH_DIR}/${file}" ]]; then
-      cp -a "${WORKER_PUBLISH_DIR}/${file}" "${CONFIG_BACKUP_DIR}/${file}"
-    fi
+stop_services() {
+  echo "Stopping services..."
+  local service
+  for service in "${SERVICES[@]}"; do
+    systemctl stop "${service}" || true
   done
 }
 
-restore_worker_config() {
-  if [[ ! -d "${CONFIG_BACKUP_DIR}" ]]; then
-    return
-  fi
-  mkdir -p "${WORKER_PUBLISH_DIR}"
-  for file in "${WORKER_CONFIG_FILES[@]}"; do
-    if [[ -f "${CONFIG_BACKUP_DIR}/${file}" ]]; then
-      cp -a "${CONFIG_BACKUP_DIR}/${file}" "${WORKER_PUBLISH_DIR}/${file}"
+wait_for_api() {
+  local waited=0
+  echo "Waiting for the API (${API_HEALTH_URL})..."
+  while (( waited < API_START_TIMEOUT_SECONDS )); do
+    if ! systemctl is-active --quiet "${API_SERVICE}" && (( waited > 10 )); then
+      echo "The API service is not running."
+      return 1
     fi
+    if curl -fsS -o /dev/null --max-time 5 "${API_HEALTH_URL}"; then
+      echo "The API answers after ${waited}s."
+      return 0
+    fi
+    sleep 3
+    waited=$(( waited + 3 ))
+  done
+  echo "The API did not answer within ${API_START_TIMEOUT_SECONDS}s."
+  return 1
+}
+
+start_services() {
+  echo "Starting services..."
+  systemctl start "${API_SERVICE}"
+  # The API imports the legacy configuration into importer.db on its first start; let it finish first.
+  if ! wait_for_api; then
+    journalctl -u "${API_SERVICE}" -n 40 --no-pager || true
+    echo ""
+    echo "Deployment finished, but the API is not healthy. The Worker was not started."
+    echo "Roll back with: sudo ${SCRIPT_PATH} --rollback"
+    exit 1
+  fi
+  systemctl start "${WORKER_SERVICE}"
+  sleep 5
+  if ! systemctl is-active --quiet "${WORKER_SERVICE}"; then
+    journalctl -u "${WORKER_SERVICE}" -n 40 --no-pager || true
+    echo ""
+    echo "The Worker is not running. Roll back with: sudo ${SCRIPT_PATH} --rollback"
+    exit 1
+  fi
+}
+
+print_status() {
+  echo ""
+  echo "Service status:"
+  local service
+  for service in "${SERVICES[@]}"; do
+    systemctl status --no-pager --lines=5 "${service}" || true
   done
 }
 
-backup_worker_schedule() {
-  local source=""
-  if [[ -f "${WORKER_SCHEDULE_PUBLISH_FILE}" ]]; then
-    source="${WORKER_SCHEDULE_PUBLISH_FILE}"
-  elif [[ -f "${WORKER_SCHEDULE_FILE}" ]]; then
-    source="${WORKER_SCHEDULE_FILE}"
+pull_latest() {
+  if ! git_repo diff --quiet -- "${TRACKED_SCHEDULE}"; then
+    # Older versions of this script copied the live schedule into the repo, which blocks the pull.
+    mkdir -p "${REPO_BACKUP_DIR}"
+    local backup="${REPO_BACKUP_DIR}/worker-schedule.repo-local.$(date +%Y%m%d%H%M%S).json"
+    cp -a "${ROOT_DIR}/${TRACKED_SCHEDULE}" "${backup}"
+    echo "Local changes in ${TRACKED_SCHEDULE} saved to ${backup} and discarded."
+    git_repo checkout -- "${TRACKED_SCHEDULE}"
   fi
-  if [[ -n "${source}" ]]; then
-    mkdir -p "${CONFIG_BACKUP_DIR}"
-    cp -a "${source}" "${WORKER_SCHEDULE_BACKUP}"
+  if [[ -n "$(git_repo status --porcelain --untracked-files=no)" ]]; then
+    echo "The checkout has local changes; commit or discard them first:"
+    git_repo status --short --untracked-files=no
+    exit 1
   fi
+  echo "Pulling latest changes..."
+  git_repo pull --ff-only
+  git_repo log --oneline -1
 }
 
-restore_worker_schedule() {
-  if [[ -f "${WORKER_SCHEDULE_BACKUP}" ]]; then
-    mkdir -p "${PUBLISH_DIR}"
-    cp -a "${WORKER_SCHEDULE_BACKUP}" "${WORKER_SCHEDULE_PUBLISH_FILE}"
-    cp -a "${WORKER_SCHEDULE_BACKUP}" "${WORKER_SCHEDULE_FILE}"
-  fi
+publish_to_staging() {
+  echo "Publishing projects into ${STAGING_DIR} (services keep running)..."
+  rm -rf "${STAGING_DIR}"
+  mkdir -p "${STAGING_DIR}"
+  dotnet publish "${ROOT_DIR}/${API_PROJECT_DIR}/${API_PROJECT_DIR}.csproj" -c Release --nologo -o "${STAGING_DIR}/${API_PROJECT_DIR}"
+  dotnet publish "${ROOT_DIR}/${WORKER_PROJECT_DIR}/${WORKER_PROJECT_DIR}.csproj" -c Release --nologo -o "${STAGING_DIR}/${WORKER_PROJECT_DIR}"
 }
 
-backup_worker_run_state() {
-  local source=""
-  if [[ -f "${WORKER_RUN_STATE_PUBLISH_FILE}" ]]; then
-    source="${WORKER_RUN_STATE_PUBLISH_FILE}"
-  elif [[ -f "${WORKER_RUN_STATE_FILE}" ]]; then
-    source="${WORKER_RUN_STATE_FILE}"
+carry_over_runtime_data() {
+  if [[ ! -d "${PUBLISH_DIR}" ]]; then
+    echo "No previous deployment found; starting with empty runtime data."
+    return
   fi
-  if [[ -n "${source}" ]]; then
-    mkdir -p "${CONFIG_BACKUP_DIR}"
-    cp -a "${source}" "${WORKER_RUN_STATE_BACKUP}"
-  fi
-}
-
-restore_worker_run_state() {
-  if [[ -f "${WORKER_RUN_STATE_BACKUP}" ]]; then
-    mkdir -p "${PUBLISH_DIR}"
-    cp -a "${WORKER_RUN_STATE_BACKUP}" "${WORKER_RUN_STATE_PUBLISH_FILE}"
-    cp -a "${WORKER_RUN_STATE_BACKUP}" "${WORKER_RUN_STATE_FILE}"
-  fi
-}
-
-backup_auth_db() {
-  if [[ -f "${AUTH_DB_PUBLISH_FILE}" ]]; then
-    mkdir -p "${CONFIG_BACKUP_DIR}"
-    cp -a "${AUTH_DB_PUBLISH_FILE}" "${AUTH_DB_BACKUP}"
-  fi
-  if [[ -f "${AUTH_DB_PUBLISH_FILE}-wal" ]]; then
-    mkdir -p "${CONFIG_BACKUP_DIR}"
-    cp -a "${AUTH_DB_PUBLISH_FILE}-wal" "${AUTH_DB_WAL_BACKUP}"
-  fi
-  if [[ -f "${AUTH_DB_PUBLISH_FILE}-shm" ]]; then
-    mkdir -p "${CONFIG_BACKUP_DIR}"
-    cp -a "${AUTH_DB_PUBLISH_FILE}-shm" "${AUTH_DB_SHM_BACKUP}"
-  fi
-}
-
-restore_auth_db() {
-  if [[ -f "${AUTH_DB_BACKUP}" ]]; then
-    mkdir -p "${PUBLISH_DIR}"
-    cp -a "${AUTH_DB_BACKUP}" "${AUTH_DB_PUBLISH_FILE}"
-  fi
-  if [[ -f "${AUTH_DB_WAL_BACKUP}" ]]; then
-    mkdir -p "${PUBLISH_DIR}"
-    cp -a "${AUTH_DB_WAL_BACKUP}" "${AUTH_DB_PUBLISH_FILE}-wal"
-  fi
-  if [[ -f "${AUTH_DB_SHM_BACKUP}" ]]; then
-    mkdir -p "${PUBLISH_DIR}"
-    cp -a "${AUTH_DB_SHM_BACKUP}" "${AUTH_DB_PUBLISH_FILE}-shm"
-  fi
-}
-
-backup_sqlite_db() {
-  local db_file="$1" suffix
-  for suffix in "" "-wal" "-shm"; do
-    if [[ -f "${db_file}${suffix}" ]]; then
-      mkdir -p "${CONFIG_BACKUP_DIR}"
-      cp -a "${db_file}${suffix}" "${CONFIG_BACKUP_DIR}/$(basename "${db_file}")${suffix}"
+  echo "Carrying over runtime data (databases, key ring, schedule, logs)..."
+  local entry name app item
+  shopt -s dotglob nullglob
+  for entry in "${PUBLISH_DIR}"/*; do
+    name="$(basename "${entry}")"
+    if [[ "${name}" == "${API_PROJECT_DIR}" || "${name}" == "${WORKER_PROJECT_DIR}" ]]; then
+      continue
     fi
+    cp -a "${entry}" "${STAGING_DIR}/"
+  done
+  shopt -u dotglob nullglob
+  for app in "${API_PROJECT_DIR}" "${WORKER_PROJECT_DIR}"; do
+    for item in "${APP_CARRY_OVER[@]}"; do
+      if [[ -e "${PUBLISH_DIR}/${app}/${item}" ]]; then
+        rm -rf "${STAGING_DIR}/${app}/${item}"
+        cp -a "${PUBLISH_DIR}/${app}/${item}" "${STAGING_DIR}/${app}/${item}"
+      fi
+    done
+  done
+  if [[ -d "${STAGING_DIR}/keys" ]]; then
+    chmod 700 "${STAGING_DIR}/keys"
+  fi
+}
+
+report_config_changes() {
+  local app file
+  for app in "${API_PROJECT_DIR}" "${WORKER_PROJECT_DIR}"; do
+    for file in appsettings.json appsettings.Production.json; do
+      if [[ -f "${PREVIOUS_DIR}/${app}/${file}" ]] && ! cmp -s "${PREVIOUS_DIR}/${app}/${file}" "${PUBLISH_DIR}/${app}/${file}"; then
+        echo "Configuration changed: ${app}/${file} (previous copy in ${PREVIOUS_DIR}/${app}/${file})"
+      fi
+    done
   done
 }
 
-restore_sqlite_db() {
-  local db_file="$1" suffix
-  for suffix in "" "-wal" "-shm"; do
-    if [[ -f "${CONFIG_BACKUP_DIR}/$(basename "${db_file}")${suffix}" ]]; then
-      mkdir -p "${PUBLISH_DIR}"
-      cp -a "${CONFIG_BACKUP_DIR}/$(basename "${db_file}")${suffix}" "${db_file}${suffix}"
-    fi
-  done
-}
-
-backup_secret_keys() {
-  if [[ ! -d "${KEYS_PUBLISH_DIR}" ]]; then
-    return
+deploy() {
+  if [[ "${1:-}" != "--skip-pull" ]]; then
+    pull_latest
+    # Re-run the script from the pulled revision so its own fixes apply to this deployment.
+    exec bash "${SCRIPT_PATH}" --skip-pull
   fi
-  mkdir -p "${KEYS_BACKUP_DIR}"
-  cp -a "${KEYS_PUBLISH_DIR}/." "${KEYS_BACKUP_DIR}/"
-}
 
-restore_secret_keys() {
-  if [[ ! -d "${KEYS_BACKUP_DIR}" ]]; then
-    return
+  publish_to_staging
+  stop_services
+  carry_over_runtime_data
+
+  echo "Switching to the new build..."
+  rm -rf "${PREVIOUS_DIR}"
+  if [[ -d "${PUBLISH_DIR}" ]]; then
+    mv "${PUBLISH_DIR}" "${PREVIOUS_DIR}"
   fi
-  mkdir -p "${KEYS_PUBLISH_DIR}"
-  cp -a "${KEYS_BACKUP_DIR}/." "${KEYS_PUBLISH_DIR}/"
-  chmod 700 "${KEYS_PUBLISH_DIR}"
+  mv "${STAGING_DIR}" "${PUBLISH_DIR}"
+  chown -R www-data:www-data "${PUBLISH_DIR}"
+  report_config_changes
+
+  echo "Refreshing systemd services..."
+  bash "${SETUP_SCRIPT}" "${ROOT_DIR}" >/dev/null
+
+  start_services
+  print_status
+  echo ""
+  echo "Deployed $(git_repo log --oneline -1). Previous build kept in ${PREVIOUS_DIR}."
 }
 
-backup_worker_logs() {
-  if [[ ! -d "${WORKER_LOGS_DIR}" ]]; then
-    return
+rollback() {
+  if [[ ! -d "${PREVIOUS_DIR}" ]]; then
+    echo "Nothing to roll back to: ${PREVIOUS_DIR} does not exist."
+    exit 1
   fi
-  mkdir -p "${LOGS_BACKUP_DIR}"
-  cp -a "${WORKER_LOGS_DIR}/." "${LOGS_BACKUP_DIR}/"
-}
-
-restore_worker_logs() {
-  if [[ ! -d "${LOGS_BACKUP_DIR}" ]]; then
-    return
+  stop_services
+  echo "Restoring the previous deployment (including its databases)..."
+  rm -rf "${FAILED_DIR}"
+  if [[ -d "${PUBLISH_DIR}" ]]; then
+    mv "${PUBLISH_DIR}" "${FAILED_DIR}"
   fi
-  mkdir -p "${WORKER_LOGS_DIR}"
-  cp -a "${LOGS_BACKUP_DIR}/." "${WORKER_LOGS_DIR}/"
+  mv "${PREVIOUS_DIR}" "${PUBLISH_DIR}"
+  echo "Failed deployment kept in ${FAILED_DIR}."
+  start_services
+  print_status
 }
 
-echo "Stopping services..."
-systemctl stop multicountryfx-api.service || true
-systemctl stop multicountryfx-worker.service || true
+main() {
+  case "${1:-}" in
+    -h|--help)
+      show_help
+      return 0
+      ;;
+  esac
+  if [[ ${EUID} -ne 0 ]]; then
+    echo "Run as root: sudo ${SCRIPT_PATH} $*"
+    exit 1
+  fi
+  case "${1:-}" in
+    --rollback) rollback ;;
+    ""|--skip-pull) deploy "${1:-}" ;;
+    *)
+      show_help
+      exit 1
+      ;;
+  esac
+}
 
-echo "Backing up worker schedule..."
-backup_worker_schedule
-echo "Backing up worker run state..."
-backup_worker_run_state
-echo "Backing up auth database..."
-backup_auth_db
-echo "Backing up importer databases (configuration, history)..."
-backup_sqlite_db "${IMPORTER_DB_PUBLISH_FILE}"
-backup_sqlite_db "${IMPORT_HISTORY_DB_PUBLISH_FILE}"
-echo "Backing up secret key ring..."
-backup_secret_keys
-
-echo "Pulling latest changes..."
-git -C "${ROOT_DIR}" pull
-
-echo "Publishing projects..."
-echo "Backing up worker configuration..."
-backup_worker_config
-echo "Backing up worker logs..."
-backup_worker_logs
-
-rm -rf "${PUBLISH_DIR}"
-mkdir -p "${PUBLISH_DIR}"
-
-dotnet publish "${ROOT_DIR}/MultiCountryFxImporter.Api/MultiCountryFxImporter.Api.csproj" -c Release -o "${PUBLISH_DIR}/MultiCountryFxImporter.Api"
-dotnet publish "${ROOT_DIR}/MultiCountryFxImporter.Worker/MultiCountryFxImporter.Worker.csproj" -c Release -o "${PUBLISH_DIR}/MultiCountryFxImporter.Worker"
-
-echo "Restoring worker schedule..."
-restore_worker_schedule
-echo "Restoring worker run state..."
-restore_worker_run_state
-echo "Restoring auth database..."
-restore_auth_db
-echo "Restoring importer databases (configuration, history)..."
-restore_sqlite_db "${IMPORTER_DB_PUBLISH_FILE}"
-restore_sqlite_db "${IMPORT_HISTORY_DB_PUBLISH_FILE}"
-echo "Restoring secret key ring..."
-restore_secret_keys
-echo "Restoring worker configuration..."
-restore_worker_config
-echo "Restoring worker logs..."
-restore_worker_logs
-
-echo "Adjusting ownership for publish directories..."
-chown -R www-data:www-data "${PUBLISH_DIR}"
-
-echo "Refreshing systemd services..."
-bash "${SETUP_SCRIPT}" "${ROOT_DIR}"
-
-echo "Starting services..."
-systemctl start multicountryfx-api.service
-systemctl start multicountryfx-worker.service
-
-echo "Service status:"
-systemctl status --no-pager multicountryfx-api.service || true
-systemctl status --no-pager multicountryfx-worker.service || true
-
-echo ""
-show_help
+# Everything runs from main so bash has read the whole file before git pull replaces it.
+main "$@"
