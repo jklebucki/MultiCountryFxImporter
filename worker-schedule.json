@@ -93,6 +93,22 @@
         "SZKOL"
       ],
       "enabled": true
+    },
+    {
+      "company": "SRL",
+      "displayName": "SRL",
+      "bankModule": "BNR",
+      "refCurrencyCode": null,
+      "currencyType": "1",
+      "defaultDirectCurrencyRateRound": null,
+      "cTableNo": null,
+      "validFromPolicy": "NextDay",
+      "environments": [
+        "PROD",
+        "TEST",
+        "SZKOL"
+      ],
+      "enabled": true
     }
   ],
   "workerSchedule": {
