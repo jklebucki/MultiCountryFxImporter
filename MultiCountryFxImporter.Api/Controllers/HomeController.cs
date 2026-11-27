@@ -5,8 +5,9 @@ namespace MultiCountryFxImporter.Api.Controllers;
 
 public class HomeController : Controller
 {
+    /// <summary>Dashboard: public, read-only for anonymous visitors (actions only for signed-in users).</summary>
     [HttpGet("/")]
-    [Authorize]
+    [AllowAnonymous]
     public IActionResult Index()
     {
         return View();

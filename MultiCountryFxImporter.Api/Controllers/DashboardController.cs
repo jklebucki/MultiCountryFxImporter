@@ -6,9 +6,13 @@ using MultiCountryFxImporter.Core.Models;
 
 namespace MultiCountryFxImporter.Api.Controllers;
 
+/// <summary>
+/// Dashboard data. Public (read-only): anonymous visitors get the cached status only (no forced re-check of banks/IFS)
+/// and no user names in the import history.
+/// </summary>
 [ApiController]
 [Route("api/dashboard")]
-[Authorize]
+[AllowAnonymous]
 public class DashboardController : ControllerBase
 {
     private readonly BankStatusService _statusService;
@@ -34,13 +38,19 @@ public class DashboardController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<DashboardResponse>> Get([FromQuery] bool refresh, CancellationToken cancellationToken)
     {
-        var statusTask = _statusService.GetAsync(refresh, cancellationToken);
+        var isAuthenticated = User.Identity?.IsAuthenticated == true;
+        // Forcing a re-check of the banks and IFS is an action: signed-in users only.
+        var statusTask = _statusService.GetAsync(refresh && isAuthenticated, cancellationToken);
         var config = await _configStore.ReadAsync(cancellationToken);
 
         IReadOnlyList<ImportHistoryEntry> latestRuns;
         try
         {
             latestRuns = await _historyStore.GetLatestPerCompanyAsync(cancellationToken);
+            if (!isAuthenticated)
+            {
+                latestRuns = latestRuns.Select(WithoutUser).ToList();
+            }
         }
         catch (Exception ex)
         {
@@ -79,6 +89,32 @@ public class DashboardController : ControllerBase
             companies,
             config.ProfilesMigratedFromLegacy));
     }
+
+    /// <summary>History entry without the name of the user who started it (for anonymous visitors).</summary>
+    internal static ImportHistoryEntry WithoutUser(ImportHistoryEntry run)
+        => new()
+        {
+            Id = run.Id,
+            StartedAtUtc = run.StartedAtUtc,
+            DurationMs = run.DurationMs,
+            Trigger = run.Trigger,
+            User = null,
+            Environment = run.Environment,
+            Company = run.Company,
+            BankModule = run.BankModule,
+            Mode = run.Mode,
+            From = run.From,
+            To = run.To,
+            Status = run.Status,
+            FailureKind = run.FailureKind,
+            TotalRates = run.TotalRates,
+            SuccessfulRates = run.SuccessfulRates,
+            FailedRates = run.FailedRates,
+            AlreadyExistingRates = run.AlreadyExistingRates,
+            ValidFromDates = run.ValidFromDates,
+            MissingCurrencies = run.MissingCurrencies,
+            Message = run.Message
+        };
 }
 
 public sealed record DashboardResponse(

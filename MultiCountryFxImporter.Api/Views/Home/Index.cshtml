@@ -1,6 +1,7 @@
 @{
     ViewData["Title"] = "Dashboard";
-    var canImport = User.IsInRole("Admin") || User.IsInRole("PowerAdmin");
+    var isAuthenticated = User?.Identity?.IsAuthenticated == true;
+    var canImport = isAuthenticated && (User!.IsInRole("Admin") || User.IsInRole("PowerAdmin"));
 }
 
 <div id="app" v-cloak>
@@ -15,26 +16,36 @@
             <span class="text-xs text-slate-400" v-if="data">
                 Checked {{ fx.formatDateTime(data.checkedAtUtc) }} · cached {{ Math.round(data.cacheSeconds / 60) }} min
             </span>
-            <button class="px-4 py-2 rounded-lg border border-slate-600 text-sm text-slate-100 hover:bg-slate-800/60 transition disabled:opacity-50"
-                    :disabled="loading" @@click="load(true)">
-                {{ loading ? "Checking…" : "Refresh" }}
-            </button>
+            @if (isAuthenticated)
+            {
+                <button class="px-4 py-2 rounded-lg border border-slate-600 text-sm text-slate-100 hover:bg-slate-800/60 transition disabled:opacity-50"
+                        :disabled="loading" @@click="load(true)">
+                    {{ loading ? "Checking…" : "Refresh" }}
+                </button>
+            }
+            else
+            {
+                <a href="/account/login" class="text-xs text-slate-400 hover:text-slate-200 underline">Sign in for actions</a>
+            }
         </div>
     </header>
 
     <div v-if="error" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100 whitespace-pre-line">{{ error }}</div>
 
-    <div v-if="data && data.profilesMigratedFromLegacy" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
-        Company → bank assignments were generated from the old worker schedule.
-        @if (canImport)
-        {
-            <span>Review them on the <a href="/companies" class="underline">Companies</a> page and save to make them permanent.</span>
-        }
-        else
-        {
-            <span>An administrator should review and save them on the Companies page.</span>
-        }
-    </div>
+    @if (isAuthenticated)
+    {
+        <div v-if="data && data.profilesMigratedFromLegacy" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+            Company → bank assignments were generated from the old worker schedule.
+            @if (canImport)
+            {
+                <span>Review them on the <a href="/companies" class="underline">Companies</a> page and save to make them permanent.</span>
+            }
+            else
+            {
+                <span>An administrator should review and save them on the Companies page.</span>
+            }
+        </div>
+    }
 
     <div v-if="!data && loading" class="text-slate-400 text-sm">Checking bank sources…</div>
 

@@ -30,10 +30,7 @@
                 <p class="text-lg font-semibold text-white">@title</p>
             </div>
             <nav class="flex flex-wrap items-center gap-2 text-sm">
-                @if (isAuthenticated)
-                {
-                    <a href="/" class="@NavClass("/")">Dashboard</a>
-                }
+                <a href="/" class="@NavClass("/")">Dashboard</a>
                 @if (isImportAdmin)
                 {
                     <a href="/import" class="@NavClass("/import")">Manual Import</a>
