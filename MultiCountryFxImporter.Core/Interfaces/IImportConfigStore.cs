@@ -12,4 +12,9 @@ public interface IImportConfigStore
     Task<WorkerScheduleFile> SaveProfilesAsync(IReadOnlyList<CompanyImportProfile> profiles, CancellationToken cancellationToken);
 
     Task<WorkerScheduleFile> SaveScheduleAsync(WorkerScheduleOptions schedule, CancellationToken cancellationToken);
+
+    Task<WorkerScheduleFile> SaveEnvironmentsAsync(IReadOnlyList<IfsEnvironmentDefinition> environments, CancellationToken cancellationToken);
+
+    /// <summary>Writes in-memory migrations (legacy profiles, environments from appsettings) to the file. Returns true when the file was written.</summary>
+    Task<bool> PersistMigrationsAsync(CancellationToken cancellationToken);
 }

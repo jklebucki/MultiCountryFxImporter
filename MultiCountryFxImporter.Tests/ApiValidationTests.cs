@@ -1,7 +1,4 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
-using MultiCountryFxImporter.Api;
 using MultiCountryFxImporter.Api.Controllers;
 using MultiCountryFxImporter.Core.Models;
 using MultiCountryFxImporter.Infrastructure;
@@ -9,36 +6,14 @@ using MultiCountryFxImporter.Tests.Fakes;
 
 namespace MultiCountryFxImporter.Tests;
 
-public class CurrencyRatesApiOptionsTests
-{
-    [Fact]
-    public void Environments_AreDeduplicatedAndMatchedCaseInsensitively()
-    {
-        // The configuration binder used to produce PROD,TEST,SZKOL,PROD,TEST,SZKOL.
-        var options = new CurrencyRatesApiOptions { AvailableEnvironments = new[] { "PROD", "TEST", "SZKOL", "PROD", "test", " " } };
-
-        Assert.Equal(new[] { "PROD", "TEST", "SZKOL" }, options.GetEnvironments());
-        Assert.Equal("TEST", options.FindEnvironment(" test "));
-        Assert.Null(options.FindEnvironment("QA"));
-        Assert.Null(options.FindEnvironment(null));
-    }
-
-    [Fact]
-    public void NoConfiguredEnvironments_FallsBackToDefault()
-    {
-        var options = new CurrencyRatesApiOptions { DefaultIfsEnvironment = "TEST" };
-        Assert.Equal(new[] { "TEST" }, options.GetEnvironments());
-    }
-}
-
 public class ControllerValidationTests
 {
     private readonly FakeConfigStore _config = new();
-    private readonly IOptions<CurrencyRatesApiOptions> _apiOptions =
-        Options.Create(new CurrencyRatesApiOptions { AvailableEnvironments = new[] { "PROD", "TEST", "SZKOL" } });
 
     public ControllerValidationTests()
     {
+        _config.File.IfsEnvironments = FakeConfigStore.StandardEnvironments();
+        _config.File.IfsEnvironments.Add(new IfsEnvironmentDefinition { Code = "OLDENV", Enabled = false });
         _config.File.CompanyProfiles.Add(new CompanyImportProfile { Company = "KFT", BankModule = "MNB" });
         _config.File.CompanyProfiles.Add(new CompanyImportProfile { Company = "SRL", BankModule = "BNR", Environments = new() { "TEST" } });
         _config.File.CompanyProfiles.Add(new CompanyImportProfile { Company = "OFF", BankModule = "ECB", Enabled = false });
@@ -58,7 +33,7 @@ public class ControllerValidationTests
     [Fact]
     public async Task CompanyProfiles_InvalidInput_ReportsEveryProblem()
     {
-        var controller = new CompanyProfilesController(_config, Resolver(), _apiOptions);
+        var controller = new CompanyProfilesController(_config, Resolver());
 
         var result = await controller.Put(new List<CompanyImportProfile>
         {
@@ -83,7 +58,7 @@ public class ControllerValidationTests
     [Fact]
     public async Task CompanyProfiles_ValidInput_IsSaved()
     {
-        var controller = new CompanyProfilesController(_config, Resolver(), _apiOptions);
+        var controller = new CompanyProfilesController(_config, Resolver());
 
         var result = await controller.Put(new List<CompanyImportProfile>
         {
@@ -98,7 +73,7 @@ public class ControllerValidationTests
     [Fact]
     public async Task WorkerSchedule_RejectsUnknownDisabledAndDisallowedCompanies()
     {
-        var controller = new WorkerScheduleController(_config, _apiOptions);
+        var controller = new WorkerScheduleController(_config);
 
         var result = await controller.Put(new WorkerScheduleFile
         {
@@ -128,7 +103,7 @@ public class ControllerValidationTests
     [Fact]
     public async Task WorkerSchedule_ValidEntries_AreSavedWithCanonicalNames()
     {
-        var controller = new WorkerScheduleController(_config, _apiOptions);
+        var controller = new WorkerScheduleController(_config);
 
         var result = await controller.Put(new WorkerScheduleFile
         {
@@ -145,23 +120,87 @@ public class ControllerValidationTests
     }
 
     [Fact]
-    public async Task Imports_UnknownEnvironment_IsRejectedBeforeImport()
+    public async Task WorkerSchedule_RejectsDisabledEnvironment()
     {
-        var history = new FakeHistoryStore();
-        var service = new ThrowingImportService();
-        var controller = new ImportsController(service, history, _apiOptions)
+        var controller = new WorkerScheduleController(_config);
+
+        var result = await controller.Put(new WorkerScheduleFile
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
-        };
+            WorkerSchedule = new WorkerScheduleOptions
+            {
+                Environments = new() { new() { Environment = "oldenv", Company = "KFT", RunAtLocalTime = "12:00:00" } }
+            }
+        }, CancellationToken.None);
 
-        var result = await controller.Run(new ManualImportRequest { Environment = "QA", Company = "KFT" }, CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Contains(Errors(result), error => error.Contains("'OLDENV' is disabled"));
     }
 
-    private sealed class ThrowingImportService : Core.Interfaces.ICurrencyRatesImportService
+    [Fact]
+    public async Task Environments_InvalidInput_ReportsEveryProblem()
     {
-        public Task<ImportRunResult> RunAsync(ImportRunRequest request, CancellationToken cancellationToken)
-            => throw new InvalidOperationException("must not be called");
+        var controller = new IfsEnvironmentsController(_config);
+
+        var result = await controller.Put(new List<IfsEnvironmentDefinition>
+        {
+            // TEST (scheduled for KFT) is disabled, PROD/SZKOL removed (SRL allows... only TEST), bad and duplicate codes
+            new() { Code = "TEST", Enabled = false, IsDefault = true },
+            new() { Code = "bad code!" },
+            new() { Code = "QA", IsDefault = true },
+            new() { Code = "qa", IsDefault = true },
+            new() { Code = "" }
+        }, CancellationToken.None);
+
+        var errors = Errors(result);
+        Assert.Contains(errors, error => error.Contains("'TEST' cannot be disabled: it is used by the worker schedule"));
+        Assert.Contains(errors, error => error.Contains("may contain only letters"));
+        Assert.Contains(errors, error => error.Contains("'qa' is defined more than once"));
+        Assert.Contains(errors, error => error.Contains("Only one environment can be the default"));
+        Assert.Contains(errors, error => error.Contains("default environment must be enabled"));
+        Assert.Contains(errors, error => error.Contains("Environment code is required"));
+        Assert.Equal(4, _config.File.IfsEnvironments.Count);
+    }
+
+    [Fact]
+    public async Task Environments_CannotRemoveEnvironmentUsedByScheduleOrCompany()
+    {
+        var controller = new IfsEnvironmentsController(_config);
+
+        var result = await controller.Put(new List<IfsEnvironmentDefinition>
+        {
+            new() { Code = "PROD", IsDefault = true }
+        }, CancellationToken.None);
+
+        var errors = Errors(result);
+        Assert.Contains(errors, error => error.Contains("'TEST' is used by the worker schedule"));
+        Assert.Contains(errors, error => error.Contains("'TEST' is allowed for company 'SRL'"));
+    }
+
+    [Fact]
+    public async Task Environments_RequireAtLeastOneEnabled()
+    {
+        _config.File.WorkerSchedule.Environments.Clear();
+        _config.File.CompanyProfiles.Clear();
+        var controller = new IfsEnvironmentsController(_config);
+
+        var result = await controller.Put(new List<IfsEnvironmentDefinition> { new() { Code = "TEST", Enabled = false } }, CancellationToken.None);
+
+        Assert.Contains(Errors(result), error => error.Contains("At least one environment must be enabled"));
+    }
+
+    [Fact]
+    public async Task Environments_ValidInput_IsSaved()
+    {
+        var controller = new IfsEnvironmentsController(_config);
+
+        var result = await controller.Put(new List<IfsEnvironmentDefinition>
+        {
+            new() { Code = "PROD", IsProduction = true },
+            new() { Code = "TEST", IsDefault = true },
+            new() { Code = "SZKOL", Enabled = false },
+            new() { Code = "QA", Description = "new test system" }
+        }, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(new[] { "PROD", "TEST", "SZKOL", "QA" }, _config.File.IfsEnvironments.Select(env => env.Code));
     }
 }

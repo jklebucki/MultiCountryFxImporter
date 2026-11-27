@@ -23,10 +23,12 @@ public sealed class WorkerScheduleEntry
 }
 
 /// <summary>
-/// Content of worker-schedule.json: company import profiles and the worker schedule.
+/// Content of worker-schedule.json: IFS environments, company import profiles and the worker schedule.
 /// </summary>
 public sealed class WorkerScheduleFile
 {
+    public List<IfsEnvironmentDefinition> IfsEnvironments { get; set; } = new();
+
     public List<CompanyImportProfile> CompanyProfiles { get; set; } = new();
 
     public WorkerScheduleOptions WorkerSchedule { get; set; } = new();
@@ -37,4 +39,11 @@ public sealed class WorkerScheduleFile
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ProfilesMigratedFromLegacy { get; set; }
+
+    /// <summary>
+    /// True when the file had no IFS environments and they were taken from appsettings
+    /// (CurrencyRatesApi:AvailableEnvironments / DefaultIfsEnvironment). Persisted on the next save.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EnvironmentsMigratedFromSettings { get; set; }
 }

@@ -1,6 +1,6 @@
 # Plan wdrożenia: bank BNR (Rumunia), profile importu spółek, dashboard statusu banków, ręczny import
 
-Status: **etapy 1–5 zrobione**, etap 6 (uruchomienie SRL) otwarty · data: 2026-11-27
+Status: **etapy 1–5 zrobione**, etap 6 (uruchomienie SRL) w toku: zablokowany przez IFS TEST, zob. pkt 12 · data: 2026-11-27
 
 ## 0. Cel
 
@@ -234,3 +234,32 @@ Etap 1 można wdrożyć od razu i niezależnie (po dodaniu do `import-options` B
 - Przykład: kurs z poniedziałku przed świętem we wtorek obowiązuje od wtorku do dnia po kolejnej publikacji.
 
 > Zastrzeżenie: to interpretacja przepisów przygotowana do wdrożenia, a nie opinia prawna. Przed uruchomieniem PROD potwierdzić z księgową / biegłym SRL, zwłaszcza kwestię wyceny na koniec miesiąca.
+
+## 12. Etap 6: stan na 2026-11-27
+
+Wszystkie poniższe sprawdzenia były tylko odczytem (`currency-codes`, `CurrencyRates/get`, BNR). Do IFS nic nie zapisano.
+
+**Blokery**
+1. **IFS TEST i SZKOL:** `GET /api/CurrencyRates/currency-codes/{TEST|SZKOL}` zwraca HTTP 500 („An error occurred while retrieving currency codes”) **dla każdej spółki, także KFT**. To awaria po stronie AJKCloudBridge/IFS TEST, niezwiązana z SRL. Do naprawy przed testowym importem.
+2. **Wdrożenie nowej wersji na serwer** (`build_all.sh`) i dodanie profilu `SRL` w zakładce Companies na serwerze. Wykonuje administrator serwera.
+3. **Import do PROD** dopiero po akceptacji księgowości RO (pkt 11) i wyraźnej zgodzie właściciela systemu.
+
+**Konfiguracja SRL w IFS PROD (`currency-codes/PROD?company=SRL`)**
+- 18 walut. `RON` to waluta referencyjna (pomijana). `ARS` i `MXV` nie występują w BNR, więc zostaną na liście brakujących.
+- `EUR` ma `inverted: TRUE`, tak samo jak w KFT i BEL. Payload jest identyczny jak dla KFT (kurs bezpośredni), więc nie trzeba nic zmieniać.
+- `CHF`, `DKK`, `NOK`, `SEK` mają `convFactor 100`, a BNR podaje je za 1 jednostkę. Importer przelicza je, np. CHF 5.8334 → 583.34 za 100.
+- `decimalsInRate = 2` dla AUD, CHF, DKK, GBP, JPY, NOK, SEK. BNR publikuje 4 miejsca. IFS zaokrągli kurs bezpośredni, np. JPY 0.030555 → 0.03, czyli błąd ~2%. **Do decyzji księgowości RO:** zwiększyć `decimalsInRate` w IFS do co najmniej 4.
+
+**Podgląd (dry-run) SRL, PROD, bieżący kurs BNR z 2026-11-27 → `ValidFrom` 2026-11-28 (`NextDay`):** 15 kursów, m.in.
+EUR 5.3434/1, USD 4.8743/1, CHF 583.34/100, HUF 1.4442/100, JPY 3.0555/100, PLN 1.1967/1, GBP 6.3985/1.
+
+**Znaleziony błąd w danych KFT (PROD), istniejący przed tymi zmianami**
+- `GET CurrencyRates/get/KFT/1/NOK/2026-11-27/PROD`: `currencyRate 34.71`, `convFactor 100`, `directCurrencyRate 0.3471`. IFS przyjmuje więc **1 NOK = 0,35 HUF zamiast 34,71 HUF**. Tak samo SEK (33.05 przy `convFactor 100`).
+- Przyczyna: MNB podaje NOK/SEK za 1 jednostkę, a stary kod wysyłał ten kurs z przelicznikiem 100 z IFS bez przeliczenia.
+- JPY jest poprawny (MNB podaje go za 100).
+- Nowa wersja (commit `53f4a94`, przeliczanie jednostek) wysyła 3471/100, czyli poprawnie.
+- **Do decyzji:**
+  - od kiedy dane są błędne;
+  - czy ponownie zaimportować historyczne kursy NOK/SEK (tryb „Date range” w ręcznym imporcie, max 31 dni na raz);
+  - czy księgowość HU musi skorygować transakcje w NOK/SEK.
+

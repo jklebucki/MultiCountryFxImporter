@@ -44,7 +44,7 @@
             <div>
                 <label class="text-xs uppercase text-slate-400">IFS environment</label>
                 <select v-model="form.environment" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                    <option v-for="env in allowedEnvironments" :key="env" :value="env">{{ env }}</option>
+                    <option v-for="env in allowedEnvironments" :key="env" :value="env">{{ environmentLabel(env) }}</option>
                 </select>
             </div>
 
@@ -194,7 +194,8 @@
                     profiles: [],
                     banks: [],
                     environments: [],
-                    defaultEnvironment: "TEST",
+                    ifsEnvironments: [],
+                    defaultEnvironment: "",
                     maxRangeDays: 31,
                     modes: [
                         { value: "Current", label: "Latest" },
@@ -267,7 +268,8 @@
                         this.profiles = payload.companyProfiles || [];
                         this.banks = payload.availableBankModules || [];
                         this.environments = payload.availableEnvironments || [];
-                        this.defaultEnvironment = payload.defaultEnvironment || this.environments[0] || "TEST";
+                        this.ifsEnvironments = payload.ifsEnvironments || [];
+                        this.defaultEnvironment = payload.defaultEnvironment || this.environments[0] || "";
                         this.maxRangeDays = payload.maxRangeDays || 31;
 
                         const requested = new URLSearchParams(window.location.search).get("company");
@@ -277,6 +279,15 @@
                     } catch (error) {
                         this.loadError = error.toString();
                     }
+                },
+                environmentInfo(code) {
+                    return this.ifsEnvironments.find(env => env.code === code) || null;
+                },
+                environmentLabel(code) {
+                    const env = this.environmentInfo(code);
+                    if (!env) return code;
+                    const name = env.displayName && env.displayName !== env.code ? `${env.code} – ${env.displayName}` : env.code;
+                    return env.isProduction ? `${name} (production)` : name;
                 },
                 bankName(code) {
                     return this.banks.find(bank => bank.code === code)?.displayName || "";
@@ -294,7 +305,7 @@
                         : this.form.mode === "Date" ? `rates of ${this.form.date}`
                         : `rates ${this.form.from} – ${this.form.to}`;
                     const text = `Import ${period} from ${this.profile.bankModule} into IFS ${this.form.environment} for ${this.form.company}?`;
-                    if (this.form.environment.toUpperCase() === "PROD") {
+                    if (this.environmentInfo(this.form.environment)?.isProduction) {
                         const typed = window.prompt(`${text}\n\nThis is PRODUCTION. Type the company code (${this.form.company}) to confirm.`);
                         return typed !== null && typed.trim().toUpperCase() === this.form.company.toUpperCase();
                     }

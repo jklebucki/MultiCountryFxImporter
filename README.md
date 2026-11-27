@@ -53,6 +53,16 @@ xUnit tests cover the BNR/ECB parsers and feed selection, availability probes, t
 rescaling, ValidFrom policies, IFS failures), the config store migration, SQLite history, worker run state and API validation.
 They use in-memory fakes only (no network, no IFS). The test project rolls forward to newer .NET runtimes.
 
+## IFS Environments
+
+IFS environments are managed in the application (**IFS Environments** page, `GET|PUT /api/ifs-environments`) and stored in
+`worker-schedule.json` under `ifsEnvironments`: `code` (environment name of the CurrencyRates API), `displayName`,
+`description`, `isProduction` (manual import needs a typed confirmation), `isDefault`, `enabled`.
+Imports into unknown or disabled environments are rejected; an environment used by the worker schedule cannot be
+disabled or removed. On first start the API imports `CurrencyRatesApi:AvailableEnvironments` / `DefaultIfsEnvironment`
+from appsettings into the file (previous file kept as `.bak`); after that the appsettings values are ignored.
+`CurrencyRatesApi:BaseUrl` stays in appsettings.
+
 ## Company Import Profiles
 
 Every IFS company has exactly one import profile (stored in `worker-schedule.json` under `companyProfiles`,
@@ -84,6 +94,7 @@ All endpoints require sign-in; imports and configuration changes require the `Ad
 * `GET /api/dashboard?refresh=` – bank and IFS availability (cached 5 min) + latest import per company
 * `POST /api/imports` – `{ environment, company, mode: Current|Date|Range, from, to, dryRun }`
 * `GET /api/imports/history?company=&take=`
+* `GET|PUT /api/ifs-environments`
 * `GET|PUT /api/company-profiles`
 * `GET|PUT /api/worker-schedule` – schedule entries are `environment + company + runAtLocalTime`
 * `GET /api/import-options`

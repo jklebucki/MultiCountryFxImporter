@@ -47,7 +47,9 @@ var authDbPath = Path.Combine(scheduleDirectory, "auth.db");
 var importHistoryDbPath = Path.Combine(scheduleDirectory, "import-history.db");
 
 builder.Services.AddMemoryCache();
-builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(scheduleFullPath));
+var legacyApiOptions = builder.Configuration.GetSection("CurrencyRatesApi").Get<CurrencyRatesApiOptions>() ?? new CurrencyRatesApiOptions();
+var environmentSeed = ImportConfigStore.SeedFromSettings(legacyApiOptions.AvailableEnvironments, legacyApiOptions.DefaultIfsEnvironment);
+builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(scheduleFullPath, environmentSeed));
 builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(importHistoryDbPath));
 builder.Services.AddSingleton<BankStatusService>();
 
@@ -185,6 +187,20 @@ using (var scope = app.Services.CreateScope())
 {
     await IdentitySeed.EnsureMigratedAsync(scope.ServiceProvider);
     await IdentitySeed.EnsureRolesAndAdminAsync(scope.ServiceProvider);
+
+    // One-time import of legacy settings (IFS environments from appsettings, company profiles from the old schedule).
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+    try
+    {
+        if (await scope.ServiceProvider.GetRequiredService<IImportConfigStore>().PersistMigrationsAsync(CancellationToken.None))
+        {
+            startupLogger.LogInformation("Imported legacy settings into {Path} (previous version kept as .bak).", scheduleFullPath);
+        }
+    }
+    catch (Exception ex)
+    {
+        startupLogger.LogError(ex, "Could not persist migrated import configuration to {Path}.", scheduleFullPath);
+    }
 }
 
 app.Run();

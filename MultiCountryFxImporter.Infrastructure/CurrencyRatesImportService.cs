@@ -98,6 +98,20 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
         }
 
         var config = await _configStore.ReadAsync(cancellationToken);
+        if (config.IfsEnvironments.Count > 0)
+        {
+            var environment = config.FindEnvironment(result.Environment);
+            if (environment is null)
+            {
+                Fail(result, ImportFailureKind.Validation, config.FindEnvironment(result.Environment, includeDisabled: true) is null
+                    ? $"IFS environment '{result.Environment}' is not configured."
+                    : $"IFS environment '{result.Environment}' is disabled.");
+                return;
+            }
+
+            result.Environment = environment.Code;
+        }
+
         var profile = config.CompanyProfiles
             .FirstOrDefault(item => string.Equals(item.Company, result.Company, StringComparison.OrdinalIgnoreCase));
         if (profile is null)

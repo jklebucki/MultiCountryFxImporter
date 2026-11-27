@@ -117,6 +117,72 @@ public class ImportConfigStoreTests
     }
 
     [Fact]
+    public void SeedFromSettings_DeduplicatesAndMarksProductionAndDefault()
+    {
+        var seed = ImportConfigStore.SeedFromSettings(new[] { "PROD", "TEST", "SZKOL", "PROD", "test", " " }, "test");
+
+        Assert.Equal(new[] { "PROD", "TEST", "SZKOL" }, seed.Select(env => env.Code));
+        Assert.True(seed.Single(env => env.Code == "PROD").IsProduction);
+        Assert.Equal("TEST", seed.Single(env => env.IsDefault).Code);
+        Assert.All(seed, env => Assert.True(env.Enabled));
+    }
+
+    [Fact]
+    public void SeedFromSettings_WithoutListUsesDefaultEnvironment()
+    {
+        var seed = ImportConfigStore.SeedFromSettings(Array.Empty<string>(), "TEST");
+        Assert.Equal("TEST", Assert.Single(seed).Code);
+    }
+
+    [Fact]
+    public async Task EnvironmentsFromSettings_AreImportedAndPersistedOnce()
+    {
+        using var dir = new TempDirectory();
+        var path = dir.Combine("worker-schedule.json");
+        await File.WriteAllTextAsync(path, LegacySchedule);
+        var store = new ImportConfigStore(path, ImportConfigStore.SeedFromSettings(new[] { "PROD", "TEST", "SZKOL" }, "TEST"));
+
+        var before = await store.ReadAsync(CancellationToken.None);
+        Assert.True(before.EnvironmentsMigratedFromSettings);
+        Assert.Equal(3, before.IfsEnvironments.Count);
+
+        Assert.True(await store.PersistMigrationsAsync(CancellationToken.None));
+        Assert.False(await store.PersistMigrationsAsync(CancellationToken.None));
+
+        var json = await File.ReadAllTextAsync(path);
+        Assert.Contains("\"ifsEnvironments\"", json);
+        Assert.Contains("\"companyProfiles\"", json);
+
+        // Once stored, the file wins over the settings seed.
+        var other = new ImportConfigStore(path, ImportConfigStore.SeedFromSettings(new[] { "QA" }, "QA"));
+        var after = await other.ReadAsync(CancellationToken.None);
+        Assert.False(after.EnvironmentsMigratedFromSettings);
+        Assert.Equal(new[] { "PROD", "TEST", "SZKOL" }, after.IfsEnvironments.Select(env => env.Code));
+        Assert.Equal("TEST", after.GetDefaultEnvironment()!.Code);
+    }
+
+    [Fact]
+    public async Task SaveEnvironments_NormalisesCodesAndKeepsSingleDefault()
+    {
+        using var dir = new TempDirectory();
+        var store = new ImportConfigStore(dir.Combine("worker-schedule.json"));
+
+        var file = await store.SaveEnvironmentsAsync(new[]
+        {
+            new IfsEnvironmentDefinition { Code = " prod ", IsProduction = true, IsDefault = true, Enabled = false },
+            new IfsEnvironmentDefinition { Code = "test", DisplayName = " Test env ", IsDefault = true },
+            new IfsEnvironmentDefinition { Code = "dev", IsDefault = true }
+        }, CancellationToken.None);
+
+        Assert.Equal(new[] { "PROD", "TEST", "DEV" }, file.IfsEnvironments.Select(env => env.Code));
+        Assert.Equal("Test env", file.IfsEnvironments[1].DisplayName);
+        Assert.Equal("DEV", file.IfsEnvironments[2].DisplayName);
+        Assert.Equal(new[] { "TEST" }, file.IfsEnvironments.Where(env => env.IsDefault).Select(env => env.Code));
+        Assert.Null(file.FindEnvironment("PROD"));
+        Assert.NotNull(file.FindEnvironment("prod", includeDisabled: true));
+    }
+
+    [Fact]
     public async Task InvalidJson_ThrowsInsteadOfReturningEmptyConfig()
     {
         // Returning an empty config here would let the next save wipe the schedule.

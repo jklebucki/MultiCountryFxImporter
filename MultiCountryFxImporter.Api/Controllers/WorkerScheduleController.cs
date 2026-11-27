@@ -1,7 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
 
@@ -13,12 +12,10 @@ namespace MultiCountryFxImporter.Api.Controllers;
 public class WorkerScheduleController : ControllerBase
 {
     private readonly IImportConfigStore _configStore;
-    private readonly CurrencyRatesApiOptions _apiOptions;
 
-    public WorkerScheduleController(IImportConfigStore configStore, IOptions<CurrencyRatesApiOptions> apiOptions)
+    public WorkerScheduleController(IImportConfigStore configStore)
     {
         _configStore = configStore;
-        _apiOptions = apiOptions.Value;
     }
 
     [HttpGet]
@@ -33,7 +30,7 @@ public class WorkerScheduleController : ControllerBase
     {
         var schedule = scheduleFile.WorkerSchedule ?? new WorkerScheduleOptions();
         var current = await _configStore.ReadAsync(cancellationToken);
-        var errors = Validate(schedule, current.CompanyProfiles);
+        var errors = Validate(schedule, current);
         if (errors.Count > 0)
         {
             return BadRequest(new { errors });
@@ -42,19 +39,28 @@ public class WorkerScheduleController : ControllerBase
         return Ok(await _configStore.SaveScheduleAsync(schedule, cancellationToken));
     }
 
-    private List<string> Validate(WorkerScheduleOptions schedule, IReadOnlyList<CompanyImportProfile> profiles)
+    private static List<string> Validate(WorkerScheduleOptions schedule, WorkerScheduleFile current)
     {
+        var profiles = current.CompanyProfiles;
         var errors = new List<string>();
         var seenEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in schedule.Environments ?? new List<WorkerScheduleEntry>())
         {
-            var environment = _apiOptions.FindEnvironment(entry.Environment);
-            if (environment is null)
+            var definition = current.FindEnvironment(entry.Environment, includeDisabled: true);
+            if (definition is null)
             {
                 errors.Add($"Environment '{entry.Environment}' is not configured.");
                 continue;
             }
+
+            if (!definition.Enabled)
+            {
+                errors.Add($"Environment '{definition.Code}' is disabled.");
+                continue;
+            }
+
+            var environment = definition.Code;
 
             entry.Environment = environment;
             var company = entry.Company?.Trim().ToUpperInvariant() ?? string.Empty;

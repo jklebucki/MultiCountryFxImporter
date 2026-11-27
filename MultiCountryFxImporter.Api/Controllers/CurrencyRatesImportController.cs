@@ -1,7 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
 
@@ -17,14 +16,12 @@ namespace MultiCountryFxImporter.Api.Controllers;
 public class CurrencyRatesImportController : ControllerBase
 {
     private readonly ICurrencyRatesImportService _importService;
-    private readonly CurrencyRatesApiOptions _apiOptions;
+    private readonly IImportConfigStore _configStore;
 
-    public CurrencyRatesImportController(
-        ICurrencyRatesImportService importService,
-        IOptions<CurrencyRatesApiOptions> apiOptions)
+    public CurrencyRatesImportController(ICurrencyRatesImportService importService, IImportConfigStore configStore)
     {
         _importService = importService;
-        _apiOptions = apiOptions.Value;
+        _configStore = configStore;
     }
 
     [Obsolete("Use POST /api/imports.")]
@@ -66,11 +63,15 @@ public class CurrencyRatesImportController : ControllerBase
             return BadRequest("company is required");
         }
 
-        var resolvedEnvironment = _apiOptions.FindEnvironment(
-            string.IsNullOrWhiteSpace(environment) ? _apiOptions.DefaultIfsEnvironment : environment);
-        if (resolvedEnvironment is null)
+        var resolvedEnvironment = environment;
+        if (string.IsNullOrWhiteSpace(resolvedEnvironment))
         {
-            return BadRequest($"environment '{environment}' is not configured");
+            var config = await _configStore.ReadAsync(cancellationToken);
+            resolvedEnvironment = config.GetDefaultEnvironment()?.Code;
+            if (resolvedEnvironment is null)
+            {
+                return BadRequest("no IFS environment is configured");
+            }
         }
 
         var result = await _importService.RunAsync(

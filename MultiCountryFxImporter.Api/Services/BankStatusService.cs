@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
 using MultiCountryFxImporter.Infrastructure;
@@ -28,7 +27,6 @@ public sealed class BankStatusService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IMemoryCache _cache;
     private readonly IImportConfigStore _configStore;
-    private readonly CurrencyRatesApiOptions _apiOptions;
     private readonly ILogger<BankStatusService> _logger;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
@@ -36,13 +34,11 @@ public sealed class BankStatusService
         IServiceScopeFactory scopeFactory,
         IMemoryCache cache,
         IImportConfigStore configStore,
-        IOptions<CurrencyRatesApiOptions> apiOptions,
         ILogger<BankStatusService> logger)
     {
         _scopeFactory = scopeFactory;
         _cache = cache;
         _configStore = configStore;
-        _apiOptions = apiOptions.Value;
         _logger = logger;
     }
 
@@ -95,19 +91,20 @@ public sealed class BankStatusService
             .Select(module => resolver.Resolve(module.Code).ProbeAsync(cancellationToken))
             .ToList();
 
-        List<CompanyImportProfile> profiles;
+        WorkerScheduleFile config;
         try
         {
-            profiles = (await _configStore.ReadAsync(cancellationToken)).CompanyProfiles;
+            config = await _configStore.ReadAsync(cancellationToken);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Cannot read company profiles for the IFS status check.");
-            profiles = new List<CompanyImportProfile>();
+            _logger.LogWarning(ex, "Cannot read the import configuration for the IFS status check.");
+            config = new WorkerScheduleFile();
         }
 
-        var ifsTasks = _apiOptions.GetEnvironments()
-            .Select(env => ProbeIfsAsync(apiClient, env, profiles, cancellationToken))
+        var profiles = config.CompanyProfiles;
+        var ifsTasks = config.GetEnabledEnvironments()
+            .Select(env => ProbeIfsAsync(apiClient, env.Code, profiles, cancellationToken))
             .ToList();
 
         var banks = await Task.WhenAll(bankTasks);

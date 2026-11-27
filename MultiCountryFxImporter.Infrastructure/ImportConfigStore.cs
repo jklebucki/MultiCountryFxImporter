@@ -7,8 +7,9 @@ namespace MultiCountryFxImporter.Infrastructure;
 
 /// <summary>
 /// File-backed store for worker-schedule.json. Shared by the API (read/write) and the Worker (read).
-/// Files without company profiles are migrated in memory from legacy schedule entries
-/// (company + bankModule) and persisted on the next save; the previous file is kept as *.bak.
+/// Migrations are applied in memory and persisted on the next save (the previous file is kept as *.bak):
+/// files without company profiles get them from legacy schedule entries (company + bankModule), and files
+/// without IFS environments get them from the seed taken from appsettings (CurrencyRatesApi section).
 /// </summary>
 public sealed class ImportConfigStore : IImportConfigStore
 {
@@ -21,10 +22,40 @@ public sealed class ImportConfigStore : IImportConfigStore
     };
 
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly IReadOnlyList<IfsEnvironmentDefinition> _environmentSeed;
 
-    public ImportConfigStore(string path)
+    /// <param name="path">Path of worker-schedule.json.</param>
+    /// <param name="environmentSeed">IFS environments used when the file has none yet (legacy appsettings values).</param>
+    public ImportConfigStore(string path, IEnumerable<IfsEnvironmentDefinition>? environmentSeed = null)
     {
         FilePath = Path.GetFullPath(path);
+        _environmentSeed = environmentSeed?.ToList() ?? new List<IfsEnvironmentDefinition>();
+    }
+
+    /// <summary>Builds the environment seed from the legacy appsettings values.</summary>
+    public static IReadOnlyList<IfsEnvironmentDefinition> SeedFromSettings(IEnumerable<string> availableEnvironments, string? defaultEnvironment)
+    {
+        var codes = availableEnvironments
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Select(code => code.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var normalizedDefault = defaultEnvironment?.Trim().ToUpperInvariant();
+        if (codes.Count == 0 && !string.IsNullOrWhiteSpace(normalizedDefault))
+        {
+            codes.Add(normalizedDefault);
+        }
+
+        return codes
+            .Select(code => new IfsEnvironmentDefinition
+            {
+                Code = code,
+                DisplayName = code,
+                IsProduction = code is "PROD" or "PRODUCTION",
+                IsDefault = code == normalizedDefault,
+                Enabled = true
+            })
+            .ToList();
     }
 
     public string FilePath { get; }
@@ -32,8 +63,47 @@ public sealed class ImportConfigStore : IImportConfigStore
     public async Task<WorkerScheduleFile> ReadAsync(CancellationToken cancellationToken)
     {
         var file = await ReadRawAsync(cancellationToken);
-        Normalize(file);
+        Normalize(file, _environmentSeed);
         return file;
+    }
+
+    public async Task<WorkerScheduleFile> SaveEnvironmentsAsync(
+        IReadOnlyList<IfsEnvironmentDefinition> environments,
+        CancellationToken cancellationToken)
+    {
+        await _writeLock.WaitAsync(cancellationToken);
+        try
+        {
+            var file = await ReadAsync(cancellationToken);
+            file.IfsEnvironments = environments.ToList();
+            Normalize(file, _environmentSeed);
+            await WriteAsync(file, cancellationToken);
+            return file;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    public async Task<bool> PersistMigrationsAsync(CancellationToken cancellationToken)
+    {
+        await _writeLock.WaitAsync(cancellationToken);
+        try
+        {
+            var file = await ReadAsync(cancellationToken);
+            if (!file.ProfilesMigratedFromLegacy && !file.EnvironmentsMigratedFromSettings)
+            {
+                return false;
+            }
+
+            await WriteAsync(file, cancellationToken);
+            return true;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
     }
 
     public async Task<WorkerScheduleFile> SaveProfilesAsync(
@@ -45,7 +115,7 @@ public sealed class ImportConfigStore : IImportConfigStore
         {
             var file = await ReadAsync(cancellationToken);
             file.CompanyProfiles = profiles.ToList();
-            Normalize(file);
+            Normalize(file, _environmentSeed);
             await WriteAsync(file, cancellationToken);
             return file;
         }
@@ -64,7 +134,7 @@ public sealed class ImportConfigStore : IImportConfigStore
         {
             var file = await ReadAsync(cancellationToken);
             file.WorkerSchedule = schedule;
-            Normalize(file);
+            Normalize(file, _environmentSeed);
             await WriteAsync(file, cancellationToken);
             return file;
         }
@@ -116,21 +186,41 @@ public sealed class ImportConfigStore : IImportConfigStore
         }
 
         file.ProfilesMigratedFromLegacy = false;
+        file.EnvironmentsMigratedFromSettings = false;
         var content = JsonSerializer.Serialize(file, JsonOptions);
         var tempPath = FilePath + ".tmp";
         await File.WriteAllTextAsync(tempPath, content, cancellationToken);
         File.Move(tempPath, FilePath, true);
     }
 
-    internal static void Normalize(WorkerScheduleFile file)
+    internal static void Normalize(WorkerScheduleFile file, IReadOnlyList<IfsEnvironmentDefinition>? environmentSeed = null)
     {
+        file.IfsEnvironments ??= new List<IfsEnvironmentDefinition>();
         file.CompanyProfiles ??= new List<CompanyImportProfile>();
         file.WorkerSchedule ??= new WorkerScheduleOptions();
         file.WorkerSchedule.Environments ??= new List<WorkerScheduleEntry>();
 
+        if (file.IfsEnvironments.Count == 0 && environmentSeed is { Count: > 0 })
+        {
+            file.IfsEnvironments = environmentSeed
+                .Select(env => new IfsEnvironmentDefinition
+                {
+                    Code = env.Code,
+                    DisplayName = env.DisplayName,
+                    Description = env.Description,
+                    IsProduction = env.IsProduction,
+                    IsDefault = env.IsDefault,
+                    Enabled = env.Enabled
+                })
+                .ToList();
+            file.EnvironmentsMigratedFromSettings = true;
+        }
+
+        NormalizeEnvironments(file.IfsEnvironments);
+
         foreach (var entry in file.WorkerSchedule.Environments)
         {
-            entry.Environment = (entry.Environment ?? string.Empty).Trim();
+            entry.Environment = (entry.Environment ?? string.Empty).Trim().ToUpperInvariant();
             entry.Company = (entry.Company ?? string.Empty).Trim().ToUpperInvariant();
             entry.RunAtLocalTime = (entry.RunAtLocalTime ?? string.Empty).Trim();
             entry.BankModule = string.IsNullOrWhiteSpace(entry.BankModule)
@@ -156,9 +246,27 @@ public sealed class ImportConfigStore : IImportConfigStore
             profile.CurrencyType = string.IsNullOrWhiteSpace(profile.CurrencyType) ? "1" : profile.CurrencyType.Trim();
             profile.Environments = (profile.Environments ?? new List<string>())
                 .Where(env => !string.IsNullOrWhiteSpace(env))
-                .Select(env => env.Trim())
+                .Select(env => env.Trim().ToUpperInvariant())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+    }
+
+    private static void NormalizeEnvironments(List<IfsEnvironmentDefinition> environments)
+    {
+        foreach (var env in environments)
+        {
+            env.Code = (env.Code ?? string.Empty).Trim().ToUpperInvariant();
+            env.DisplayName = string.IsNullOrWhiteSpace(env.DisplayName) ? env.Code : env.DisplayName.Trim();
+            env.Description = NullIfEmpty(env.Description);
+        }
+
+        // Exactly one enabled default environment.
+        var defaultEnv = environments.FirstOrDefault(env => env.Enabled && env.IsDefault)
+            ?? environments.FirstOrDefault(env => env.Enabled);
+        foreach (var env in environments)
+        {
+            env.IsDefault = ReferenceEquals(env, defaultEnv);
         }
     }
 

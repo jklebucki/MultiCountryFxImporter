@@ -1,0 +1,232 @@
+@{
+    ViewData["Title"] = "IFS Environments";
+}
+
+<div id="app" v-cloak>
+    <header class="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+            <h1 class="text-4xl md:text-5xl font-semibold text-white">IFS Environments</h1>
+            <p class="text-slate-300 mt-3 max-w-2xl">
+                Environments the importer can write to. The code is the environment name of the CurrencyRates API
+                (<code class="text-slate-200">/api/CurrencyRates/…/{code}</code>). Changes apply to manual imports, the worker
+                and the dashboard without a restart.
+            </p>
+        </div>
+        <button class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold transition" @@click="addEnvironment">
+            Add environment
+        </button>
+    </header>
+
+    <div v-if="migrated" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+        These environments were imported from the application settings (<code>CurrencyRatesApi:AvailableEnvironments</code>).
+        Click <strong>Save</strong> to store them in the import configuration.
+    </div>
+    <div v-if="errors.length" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">
+        <p class="font-semibold mb-1">Not saved:</p>
+        <p v-for="error in errors" :key="error">{{ error }}</p>
+    </div>
+    <div v-if="savedAt" class="mb-6 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">
+        Saved {{ savedAt }}.
+    </div>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/70 overflow-x-auto">
+        <table class="min-w-full text-sm">
+            <thead class="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-800">
+                <tr>
+                    <th class="px-4 py-3">Code</th>
+                    <th class="px-4 py-3">Name</th>
+                    <th class="px-4 py-3">Description</th>
+                    <th class="px-4 py-3 text-center">Production</th>
+                    <th class="px-4 py-3 text-center">Default</th>
+                    <th class="px-4 py-3 text-center">Enabled</th>
+                    <th class="px-4 py-3">Used by</th>
+                    <th class="px-4 py-3"></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-if="!loading && environments.length === 0">
+                    <td colspan="8" class="px-4 py-6 text-center text-slate-400">No environments configured.</td>
+                </tr>
+                <tr v-for="(env, index) in environments" :key="env.key" class="border-b border-slate-800/60 align-top"
+                    :class="env.enabled ? '' : 'opacity-60'">
+                    <td class="px-4 py-3">
+                        <input v-model="env.code" @@input="env.code = env.code.toUpperCase()" maxlength="30"
+                               :readonly="env.persisted" :title="env.persisted ? 'Codes of saved environments cannot be changed' : ''"
+                               class="w-28 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-semibold read-only:opacity-70" />
+                    </td>
+                    <td class="px-4 py-3">
+                        <input v-model="env.displayName" :placeholder="env.code"
+                               class="w-40 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    </td>
+                    <td class="px-4 py-3">
+                        <input v-model="env.description" placeholder="optional"
+                               class="w-full min-w-[12rem] bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        <input type="checkbox" class="accent-rose-500 h-4 w-4" v-model="env.isProduction" />
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        <input type="radio" name="defaultEnvironment" class="accent-indigo-500 h-4 w-4"
+                               :checked="env.isDefault" :disabled="!env.enabled" @@change="setDefault(env)" />
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        <input type="checkbox" class="accent-emerald-500 h-4 w-4" v-model="env.enabled" @@change="onEnabledChange(env)" />
+                    </td>
+                    <td class="px-4 py-3 text-xs text-slate-400">
+                        <template v-if="usageOf(env).schedule.length || usageOf(env).companies.length">
+                            <p v-if="usageOf(env).schedule.length">Schedule: {{ usageOf(env).schedule.join(", ") }}</p>
+                            <p v-if="usageOf(env).companies.length">Companies: {{ usageOf(env).companies.join(", ") }}</p>
+                        </template>
+                        <span v-else>–</span>
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                        <button class="px-3 py-1.5 rounded-lg border border-rose-500/60 text-rose-100 text-xs hover:bg-rose-500/20 transition"
+                                @@click="removeEnvironment(index)">Remove</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+    <p class="mt-3 text-xs text-slate-500">
+        Production environments need the company code typed in to confirm a manual import. Disabled environments are hidden
+        in the UI and rejected by imports; an environment used by the worker schedule cannot be disabled or removed.
+    </p>
+
+    <div class="mt-6 flex items-center gap-3">
+        <button class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition disabled:opacity-50"
+                :disabled="saving" @@click="save">{{ saving ? "Saving…" : "Save" }}</button>
+        <button class="px-5 py-2 rounded-lg border border-slate-600 text-slate-200 text-sm hover:bg-slate-800/50 transition" @@click="load">
+            Discard changes
+        </button>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script>
+        const { createApp } = Vue;
+        let nextKey = 1;
+        createApp({
+            data() {
+                return {
+                    fx: window.fxUi,
+                    environments: [],
+                    usage: {},
+                    migrated: false,
+                    errors: [],
+                    savedAt: null,
+                    loading: true,
+                    saving: false
+                };
+            },
+            async mounted() {
+                await this.load();
+            },
+            methods: {
+                toEditable(env, persisted) {
+                    return {
+                        key: nextKey++,
+                        persisted,
+                        code: env.code || "",
+                        displayName: env.displayName || "",
+                        description: env.description || "",
+                        isProduction: !!env.isProduction,
+                        isDefault: !!env.isDefault,
+                        enabled: env.enabled !== false
+                    };
+                },
+                applyResponse(body) {
+                    this.environments = (body.environments || []).map(env => this.toEditable(env, true));
+                    this.usage = body.usage || {};
+                    this.migrated = !!body.migratedFromSettings;
+                },
+                async load() {
+                    this.loading = true;
+                    this.errors = [];
+                    this.savedAt = null;
+                    try {
+                        const response = await fetch("/api/ifs-environments");
+                        const body = await this.fx.readJson(response);
+                        if (!response.ok) {
+                            this.errors = [this.fx.errorText(body, response)];
+                            return;
+                        }
+                        this.applyResponse(body);
+                        // Imported environments are not stored yet, so their codes can still be edited.
+                        if (this.migrated) {
+                            this.environments.forEach(env => env.persisted = false);
+                        }
+                    } catch (error) {
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                usageOf(env) {
+                    const key = Object.keys(this.usage).find(code => code.toUpperCase() === (env.code || "").toUpperCase());
+                    return key ? this.usage[key] : { schedule: [], companies: [] };
+                },
+                setDefault(target) {
+                    this.environments.forEach(env => env.isDefault = env === target);
+                },
+                onEnabledChange(env) {
+                    if (!env.enabled && env.isDefault) {
+                        env.isDefault = false;
+                        const next = this.environments.find(item => item.enabled);
+                        if (next) next.isDefault = true;
+                    }
+                },
+                addEnvironment() {
+                    this.environments.push(this.toEditable({ enabled: true, isDefault: this.environments.length === 0 }, false));
+                },
+                removeEnvironment(index) {
+                    const env = this.environments[index];
+                    const usage = this.usageOf(env);
+                    if (env.persisted && (usage.schedule.length || usage.companies.length)) {
+                        this.errors = [`Environment '${env.code}' is still used (${[...usage.schedule, ...usage.companies].join(", ")}). Remove those references first.`];
+                        return;
+                    }
+                    if (env.code && !window.confirm(`Remove environment ${env.code}?`)) {
+                        return;
+                    }
+                    this.environments.splice(index, 1);
+                    if (env.isDefault) {
+                        const next = this.environments.find(item => item.enabled);
+                        if (next) next.isDefault = true;
+                    }
+                },
+                async save() {
+                    this.saving = true;
+                    this.errors = [];
+                    this.savedAt = null;
+                    const payload = this.environments.map(env => ({
+                        code: env.code.trim(),
+                        displayName: env.displayName.trim(),
+                        description: env.description.trim() || null,
+                        isProduction: env.isProduction,
+                        isDefault: env.isDefault,
+                        enabled: env.enabled
+                    }));
+                    try {
+                        const response = await fetch("/api/ifs-environments", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(payload)
+                        });
+                        const body = await this.fx.readJson(response);
+                        if (!response.ok) {
+                            this.errors = Array.isArray(body?.errors) ? body.errors : [this.fx.errorText(body, response)];
+                            return;
+                        }
+                        this.applyResponse(body);
+                        this.savedAt = new Date().toLocaleString();
+                    } catch (error) {
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.saving = false;
+                    }
+                }
+            }
+        }).mount("#app");
+    </script>
+}

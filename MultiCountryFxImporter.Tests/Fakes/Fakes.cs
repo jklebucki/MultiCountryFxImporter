@@ -50,6 +50,21 @@ public sealed class FakeConfigStore : IImportConfigStore
         File.WorkerSchedule = schedule;
         return Task.FromResult(File);
     }
+
+    public Task<WorkerScheduleFile> SaveEnvironmentsAsync(IReadOnlyList<IfsEnvironmentDefinition> environments, CancellationToken cancellationToken)
+    {
+        File.IfsEnvironments = environments.ToList();
+        return Task.FromResult(File);
+    }
+
+    public Task<bool> PersistMigrationsAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+
+    public static List<IfsEnvironmentDefinition> StandardEnvironments() => new()
+    {
+        new() { Code = "PROD", DisplayName = "PROD", IsProduction = true },
+        new() { Code = "TEST", DisplayName = "TEST", IsDefault = true },
+        new() { Code = "SZKOL", DisplayName = "SZKOL" }
+    };
 }
 
 public sealed class FakeApiClient : ICurrencyRatesApiClient

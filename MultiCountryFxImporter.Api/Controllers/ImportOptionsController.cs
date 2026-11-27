@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
 using MultiCountryFxImporter.Infrastructure;
@@ -12,16 +11,11 @@ namespace MultiCountryFxImporter.Api.Controllers;
 [Authorize]
 public class ImportOptionsController : ControllerBase
 {
-    private readonly CurrencyRatesApiOptions _apiOptions;
     private readonly ICurrencyImporterResolver _importerResolver;
     private readonly IImportConfigStore _configStore;
 
-    public ImportOptionsController(
-        IOptions<CurrencyRatesApiOptions> apiOptions,
-        ICurrencyImporterResolver importerResolver,
-        IImportConfigStore configStore)
+    public ImportOptionsController(ICurrencyImporterResolver importerResolver, IImportConfigStore configStore)
     {
-        _apiOptions = apiOptions.Value;
         _importerResolver = importerResolver;
         _configStore = configStore;
     }
@@ -39,11 +33,12 @@ public class ImportOptionsController : ControllerBase
             ?? modules.FirstOrDefault()?.Code
             ?? _importerResolver.DefaultModuleCode;
 
-        var environments = _apiOptions.GetEnvironments();
         var config = await _configStore.ReadAsync(cancellationToken);
+        var environments = config.GetEnabledEnvironments();
 
         return Ok(new ImportOptionsResponse(
-            _apiOptions.FindEnvironment(_apiOptions.DefaultIfsEnvironment) ?? environments.FirstOrDefault() ?? "TEST",
+            config.GetDefaultEnvironment()?.Code ?? string.Empty,
+            environments.Select(env => env.Code).ToList(),
             environments,
             defaultBankModule,
             modules,
@@ -56,6 +51,7 @@ public class ImportOptionsController : ControllerBase
 public sealed record ImportOptionsResponse(
     string DefaultEnvironment,
     IReadOnlyList<string> AvailableEnvironments,
+    IReadOnlyList<IfsEnvironmentDefinition> IfsEnvironments,
     string DefaultBankModule,
     IReadOnlyList<ImportBankModuleOption> AvailableBankModules,
     IReadOnlyList<CompanyImportProfile> CompanyProfiles,

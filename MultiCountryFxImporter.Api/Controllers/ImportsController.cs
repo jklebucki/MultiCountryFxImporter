@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
 
@@ -16,32 +15,22 @@ public class ImportsController : ControllerBase
 {
     private readonly ICurrencyRatesImportService _importService;
     private readonly IImportHistoryStore _historyStore;
-    private readonly CurrencyRatesApiOptions _apiOptions;
 
-    public ImportsController(
-        ICurrencyRatesImportService importService,
-        IImportHistoryStore historyStore,
-        IOptions<CurrencyRatesApiOptions> apiOptions)
+    public ImportsController(ICurrencyRatesImportService importService, IImportHistoryStore historyStore)
     {
         _importService = importService;
         _historyStore = historyStore;
-        _apiOptions = apiOptions.Value;
     }
 
     [HttpPost]
     [Authorize(Roles = "Admin,PowerAdmin")]
     public async Task<IActionResult> Run([FromBody] ManualImportRequest request, CancellationToken cancellationToken)
     {
-        var environment = _apiOptions.FindEnvironment(request.Environment);
-        if (environment is null)
-        {
-            return BadRequest(new { message = $"Environment '{request.Environment}' is not configured." });
-        }
-
+        // The import service validates the environment (configured + enabled) and the company profile.
         var result = await _importService.RunAsync(
             new ImportRunRequest
             {
-                Environment = environment,
+                Environment = request.Environment,
                 Company = request.Company,
                 Mode = request.Mode,
                 From = request.From,

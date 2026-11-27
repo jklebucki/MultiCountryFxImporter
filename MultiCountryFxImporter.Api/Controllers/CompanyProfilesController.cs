@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
 using MultiCountryFxImporter.Infrastructure;
@@ -18,16 +17,11 @@ public partial class CompanyProfilesController : ControllerBase
 {
     private readonly IImportConfigStore _configStore;
     private readonly ICurrencyImporterResolver _importerResolver;
-    private readonly CurrencyRatesApiOptions _apiOptions;
 
-    public CompanyProfilesController(
-        IImportConfigStore configStore,
-        ICurrencyImporterResolver importerResolver,
-        IOptions<CurrencyRatesApiOptions> apiOptions)
+    public CompanyProfilesController(IImportConfigStore configStore, ICurrencyImporterResolver importerResolver)
     {
         _configStore = configStore;
         _importerResolver = importerResolver;
-        _apiOptions = apiOptions.Value;
     }
 
     [HttpGet]
@@ -42,7 +36,7 @@ public partial class CompanyProfilesController : ControllerBase
     public async Task<IActionResult> Put([FromBody] List<CompanyImportProfile> profiles, CancellationToken cancellationToken)
     {
         var current = await _configStore.ReadAsync(cancellationToken);
-        var errors = Validate(profiles, current.WorkerSchedule.Environments);
+        var errors = Validate(profiles, current);
         if (errors.Count > 0)
         {
             return BadRequest(new { errors });
@@ -52,13 +46,14 @@ public partial class CompanyProfilesController : ControllerBase
         return Ok(new CompanyProfilesResponse(saved.CompanyProfiles, false));
     }
 
-    private List<string> Validate(IReadOnlyList<CompanyImportProfile> profiles, IReadOnlyList<WorkerScheduleEntry> schedule)
+    private List<string> Validate(IReadOnlyList<CompanyImportProfile> profiles, WorkerScheduleFile current)
     {
+        var schedule = current.WorkerSchedule.Environments;
         var errors = new List<string>();
         var supportedBanks = _importerResolver.GetAvailableModules()
             .Select(module => module.Code)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var environments = _apiOptions.GetEnvironments();
+        var environments = current.IfsEnvironments.Select(env => env.Code).ToList();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var profile in profiles)
@@ -98,7 +93,7 @@ public partial class CompanyProfilesController : ControllerBase
 
             foreach (var env in profile.Environments ?? new List<string>())
             {
-                if (_apiOptions.FindEnvironment(env) is null)
+                if (current.FindEnvironment(env, includeDisabled: true) is null)
                 {
                     errors.Add($"Company '{company}': environment '{env}' is not configured ({string.Join(", ", environments)}).");
                 }

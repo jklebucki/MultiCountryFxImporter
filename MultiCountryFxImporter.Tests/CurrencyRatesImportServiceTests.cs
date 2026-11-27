@@ -17,6 +17,7 @@ public class CurrencyRatesImportServiceTests
 
     public CurrencyRatesImportServiceTests()
     {
+        _config.File.IfsEnvironments = FakeConfigStore.StandardEnvironments();
         _config.File.CompanyProfiles.Add(new CompanyImportProfile
         {
             Company = "SRL",
@@ -340,6 +341,48 @@ public class CurrencyRatesImportServiceTests
         var result = await RunAsync(request => { request.ExpectedBankModule = expectedBank; request.DryRun = true; });
 
         Assert.Equal(rejected, result.FailureKind == ImportFailureKind.Validation);
+    }
+
+    [Fact]
+    public async Task UnknownEnvironment_IsValidationError()
+    {
+        var result = await RunAsync(request => request.Environment = "QA");
+
+        Assert.Equal(ImportFailureKind.Validation, result.FailureKind);
+        Assert.Contains("not configured", result.Message);
+        Assert.Empty(_ifs.CurrencyRequests);
+    }
+
+    [Fact]
+    public async Task DisabledEnvironment_IsValidationError()
+    {
+        _config.File.IfsEnvironments.Single(env => env.Code == "TEST").Enabled = false;
+
+        var result = await RunAsync();
+
+        Assert.Equal(ImportFailureKind.Validation, result.FailureKind);
+        Assert.Contains("disabled", result.Message);
+    }
+
+    [Fact]
+    public async Task EnvironmentCode_IsCanonicalised()
+    {
+        var result = await RunAsync(request => request.Environment = " test ");
+
+        Assert.Equal(ImportRunStatus.Success, result.Status);
+        Assert.Equal("TEST", result.Environment);
+        Assert.Equal("TEST", _ifs.ImportRequests.Single().Environment);
+    }
+
+    [Fact]
+    public async Task NoEnvironmentsConfigured_DoesNotBlockImports()
+    {
+        // e.g. the worker reading a file the API has not migrated yet
+        _config.File.IfsEnvironments.Clear();
+
+        var result = await RunAsync();
+
+        Assert.Equal(ImportRunStatus.Success, result.Status);
     }
 
     [Fact]
