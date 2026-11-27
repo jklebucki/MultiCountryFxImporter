@@ -6,23 +6,59 @@
       "description": null,
       "isProduction": true,
       "isDefault": false,
-      "enabled": true
+      "enabled": true,
+      "connection": {
+        "baseUrl": "http://100.100.0.40:5144",
+        "remoteEnvironment": null,
+        "timeoutSeconds": 60,
+        "authType": "None",
+        "apiKeyHeader": null,
+        "username": null,
+        "tokenUrl": null,
+        "clientId": null,
+        "scope": null,
+        "protectedSecret": null
+      }
     },
     {
       "code": "TEST",
       "displayName": "TEST",
       "description": null,
-      "isProduction": false,
+      "isProduction": true,
       "isDefault": true,
-      "enabled": true
+      "enabled": true,
+      "connection": {
+        "baseUrl": "http://100.100.0.40:5144",
+        "remoteEnvironment": null,
+        "timeoutSeconds": 60,
+        "authType": "None",
+        "apiKeyHeader": null,
+        "username": null,
+        "tokenUrl": null,
+        "clientId": null,
+        "scope": null,
+        "protectedSecret": null
+      }
     },
     {
       "code": "SZKOL",
       "displayName": "SZKOL",
       "description": null,
-      "isProduction": false,
+      "isProduction": true,
       "isDefault": false,
-      "enabled": true
+      "enabled": true,
+      "connection": {
+        "baseUrl": "http://100.100.0.40:5144",
+        "remoteEnvironment": null,
+        "timeoutSeconds": 60,
+        "authType": "None",
+        "apiKeyHeader": null,
+        "username": null,
+        "tokenUrl": null,
+        "clientId": null,
+        "scope": null,
+        "protectedSecret": null
+      }
     }
   ],
   "companyProfiles": [
