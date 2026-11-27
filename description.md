@@ -5,7 +5,7 @@ This repository contains a .NET 8 solution for importing FX rates from multiple 
 ## Repository structure
 
 ```
-MultiCountryFxImporter.sln
+MultiCountryFxImporter.slnx
 MultiCountryFxImporter.Core/
   Interfaces/
     ICurrencyImporter.cs

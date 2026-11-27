@@ -28,7 +28,8 @@ A .NET 8 solution for importing foreign exchange rates from multiple national ba
 
 ### Prerequisites
 
-* .NET 8.0 SDK
+* .NET SDK 9.0.200 or newer to build the solution file (`MultiCountryFxImporter.slnx`, XML solution format); the projects target .NET 8.0
+  (`dotnet publish` of a single `.csproj`, as in `build_all.sh`, works with the .NET 8 SDK as well)
 
 ### Build & Run
 

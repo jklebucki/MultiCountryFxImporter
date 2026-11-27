@@ -1,0 +1,12 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="MultiCountryFxImporter.Api/MultiCountryFxImporter.Api.csproj" />
+  <Project Path="MultiCountryFxImporter.Core/MultiCountryFxImporter.Core.csproj" />
+  <Project Path="MultiCountryFxImporter.Infrastructure/MultiCountryFxImporter.Infrastructure.csproj" />
+  <Project Path="MultiCountryFxImporter.Tests/MultiCountryFxImporter.Tests.csproj" />
+  <Project Path="MultiCountryFxImporter.Worker/MultiCountryFxImporter.Worker.csproj" />
+</Solution>
