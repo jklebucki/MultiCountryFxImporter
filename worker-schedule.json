@@ -115,13 +115,33 @@
     "environments": [
       {
         "environment": "TEST",
+        "company": "BEL",
+        "runAtLocalTime": "16:10:00"
+      },
+      {
+        "environment": "SZKOL",
+        "company": "BEL",
+        "runAtLocalTime": "16:10:00"
+      },
+      {
+        "environment": "TEST",
         "company": "KFT",
-        "runAtLocalTime": "12:05:00"
+        "runAtLocalTime": "12:10:00"
       },
       {
         "environment": "SZKOL",
         "company": "KFT",
-        "runAtLocalTime": "12:07:00"
+        "runAtLocalTime": "12:10:00"
+      },
+      {
+        "environment": "TEST",
+        "company": "SRL",
+        "runAtLocalTime": "12:10:00"
+      },
+      {
+        "environment": "SZKOL",
+        "company": "SRL",
+        "runAtLocalTime": "12:10:00"
       }
     ]
   }
