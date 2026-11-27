@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MultiCountryFxImporter.Core.Models;
 
 public sealed class WorkerScheduleOptions
@@ -9,11 +11,30 @@ public sealed class WorkerScheduleEntry
 {
     public string Environment { get; set; } = "TEST";
     public string Company { get; set; } = "KFT";
-    public string BankModule { get; set; } = "MNB";
+
+    /// <summary>
+    /// Legacy field. The bank is now taken from the company profile; the value is only read
+    /// to migrate old schedule files and is dropped when the schedule is saved.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BankModule { get; set; }
+
     public string RunAtLocalTime { get; set; } = "02:00:00";
 }
 
+/// <summary>
+/// Content of worker-schedule.json: company import profiles and the worker schedule.
+/// </summary>
 public sealed class WorkerScheduleFile
 {
+    public List<CompanyImportProfile> CompanyProfiles { get; set; } = new();
+
     public WorkerScheduleOptions WorkerSchedule { get; set; } = new();
+
+    /// <summary>
+    /// True when the file had no company profiles and they were generated from legacy schedule entries.
+    /// The profiles are persisted on the next save.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ProfilesMigratedFromLegacy { get; set; }
 }

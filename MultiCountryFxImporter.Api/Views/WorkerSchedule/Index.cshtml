@@ -9,7 +9,8 @@
     <header class="mb-10">
         <h1 class="text-4xl md:text-5xl font-semibold text-white mt-2">Worker Schedule</h1>
         <p class="text-slate-300 mt-4 max-w-2xl">
-            Configure which IFS environments should be handled by the worker and at what local time each environment executes.
+            Configure which companies the worker imports into which IFS environment, and at what local time.
+            The bank comes from the company profile (<a href="/companies" class="underline">Companies</a>).
             Changes are saved to a JSON file and picked up by the worker without restart.
         </p>
     </header>
@@ -35,13 +36,17 @@
                     </div>
                     <div>
                         <label class="text-xs uppercase text-slate-400">Company</label>
-                        <input v-model="entry.company" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                        <select v-model="entry.company" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                            <option v-if="entry.company && !profileFor(entry.company)" :value="entry.company">{{ entry.company }} (no profile)</option>
+                            <option v-for="profile in profiles" :key="profile.company" :value="profile.company">{{ profile.company }}{{ profile.enabled ? "" : " (disabled)" }}</option>
+                        </select>
                     </div>
                     <div>
-                        <label class="text-xs uppercase text-slate-400">Bank Module</label>
-                        <select v-model="entry.bankModule" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-for="module in bankModules" :key="module.code" :value="module.code">{{ module.displayName }} ({{ module.code }})</option>
-                        </select>
+                        <label class="text-xs uppercase text-slate-400">Bank (from company)</label>
+                        <p class="mt-1 px-3 py-2 text-sm rounded-lg border border-slate-800 bg-slate-900/60"
+                           :class="profileFor(entry.company) ? 'text-slate-100' : 'text-amber-300'">
+                            {{ profileFor(entry.company) ? profileFor(entry.company).bankModule + " – " + bankName(profileFor(entry.company).bankModule) : "assign a bank on Companies" }}
+                        </p>
                     </div>
                     <div>
                         <label class="text-xs uppercase text-slate-400">Run At (HH:mm:ss)</label>
@@ -88,6 +93,7 @@
                 return {
                     environments: [],
                     bankModules: [],
+                    profiles: [],
                     entries: [],
                     result: null,
                     lastSaved: null
@@ -126,6 +132,7 @@
 
                         this.environments = environments;
                         this.bankModules = bankModules;
+                        this.profiles = Array.isArray(payload.companyProfiles) ? payload.companyProfiles : [];
                     } catch {
                         if (this.environments.length === 0) {
                             this.environments = ["TEST"];
@@ -179,6 +186,12 @@
                     }
                     return value;
                 },
+                profileFor(company) {
+                    return this.profiles.find(profile => profile.company === (company || "").toUpperCase()) || null;
+                },
+                bankName(code) {
+                    return this.bankModules.find(module => module.code === code)?.displayName || "";
+                },
                 generateId() {
                     if (window.crypto && typeof window.crypto.randomUUID === "function") {
                         return window.crypto.randomUUID();
@@ -187,12 +200,11 @@
                 },
                 addEntry() {
                     const defaultEnvironment = this.environments[0] || "TEST";
-                    const defaultBankModule = this.bankModules[0]?.code || "MNB";
+                    const defaultCompany = this.profiles.find(profile => profile.enabled)?.company || "";
                     this.entries.push({
                         id: this.generateId(),
                         environment: defaultEnvironment,
-                        company: "KFT",
-                        bankModule: defaultBankModule,
+                        company: defaultCompany,
                         runAtLocalTime: "02:00:00"
                     });
                     this.$nextTick(() => {
@@ -215,8 +227,7 @@
                             this.entries = list.map(entry => ({
                                 id: this.generateId(),
                                 environment: entry.environment ?? (this.environments[0] || "TEST"),
-                                company: entry.company ?? "KFT",
-                                bankModule: entry.bankModule ?? (this.bankModules[0]?.code || "MNB"),
+                                company: entry.company ?? "",
                                 runAtLocalTime: entry.runAtLocalTime ?? "02:00:00"
                             }));
                             this.$nextTick(() => {
@@ -233,7 +244,6 @@
                             environments: this.entries.map(entry => ({
                                 environment: entry.environment,
                                 company: entry.company,
-                                bankModule: entry.bankModule,
                                 runAtLocalTime: this.normalizeTime(entry.runAtLocalTime)
                             }))
                         }

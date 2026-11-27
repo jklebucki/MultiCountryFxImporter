@@ -1,6 +1,6 @@
 # Plan wdrożenia: bank BNR (Rumunia), profile importu spółek, dashboard statusu banków, ręczny import
 
-Status: **etap 1 zrobiony (moduł BNR)**, etapy 2–6 do akceptacji · data: 2026-11-27
+Status: **etapy 1–4 zrobione**, etapy 5–6 otwarte · data: 2026-11-27
 
 ## 0. Cel
 
@@ -180,9 +180,9 @@ Nawigacja: **Dashboard · Ręczny import · Harmonogram · Spółki · Logi · A
 | # | Etap | Pliki (główne) | Uwagi |
 |---|---|---|---|
 | 1 ✅ | **Moduł BNR** | `Infrastructure/BnrImporter.cs`, `BnrApiOptions.cs`, `BankModuleCatalog` (+`BnrCode`), DI w obu `Program.cs`, `appsettings*.json` (`BnrApi`) | Wybór feedu według dat: current → 10days → years (przy zakresie przez przełom roku dwa pliki). Snapshot XML jak w MNB/ECB. Wydanie samodzielne: BNR od razu pojawia się w obecnym UI |
-| 2 | **Profile spółek + wspólna usługa** | `Core/Models/CompanyImportProfile.cs`, `Core/Interfaces/ICurrencyRatesImportService.cs`, `Infrastructure/CurrencyRatesImportService.cs`, `WorkerScheduleStore` (migracja), `Worker.cs`, `CurrencyRatesImportController.cs` | Najbardziej ryzykowny etap: Worker przechodzi na usługę. Klucz deduplikacji `Env\|Company` (bank wynika z profilu). Stan w `worker-run-state.json` migrujemy, żeby nie odpalił importu ponownie tego samego dnia |
-| 3 | **API:** profile, imports, history, bank-status, `[Authorize]` | nowe kontrolery, `IBankAvailabilityProbe` w importerach | |
-| 4 | **UI:** dashboard, ręczny import, spółki, harmonogram | `Views/Home/Index.cshtml` (przepisany), `Views/Import/Index.cshtml`, `Views/Companies/Index.cshtml`, `Views/WorkerSchedule/Index.cshtml`, `_Layout.cshtml` | Usunięcie kart CSV i starych formularzy |
+| 2 ✅ | **Profile spółek + wspólna usługa** | `Core/Models/CompanyImportProfile.cs`, `Core/Interfaces/ICurrencyRatesImportService.cs`, `Infrastructure/CurrencyRatesImportService.cs`, `WorkerScheduleStore` (migracja), `Worker.cs`, `CurrencyRatesImportController.cs` | Najbardziej ryzykowny etap: Worker przechodzi na usługę. Klucz deduplikacji `Env\|Company` (bank wynika z profilu). Stan w `worker-run-state.json` migrujemy, żeby nie odpalił importu ponownie tego samego dnia |
+| 3 ✅ | **API:** profile, imports, history, bank-status, `[Authorize]` | nowe kontrolery, `IBankAvailabilityProbe` w importerach | |
+| 4 ✅ | **UI:** dashboard, ręczny import, spółki, harmonogram | `Views/Home/Index.cshtml` (przepisany), `Views/Import/Index.cshtml`, `Views/Companies/Index.cshtml`, `Views/WorkerSchedule/Index.cshtml`, `_Layout.cshtml` | Usunięcie kart CSV i starych formularzy |
 | 5 | **Testy i porządki** | nowy projekt `MultiCountryFxImporter.Tests` (xUnit) | Parser BNR na zapisanych próbkach (current / 10days / year, multiplier, brak Cube), `ValidFromPolicy`, migracja profili, walidacja. README i `description.md` |
 | 6 | **Uruchomienie SRL** | `worker-schedule.json` na serwerze | TEST: podgląd → import → kontrola w IFS przez księgowość RO → PROD |
 

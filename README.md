@@ -8,14 +8,14 @@ A .NET 8 solution for importing foreign exchange rates from multiple national ba
 
 ## Features
 
-* **ASP.NET Core Web API**: Manual import endpoints and operational UI
+* **ASP.NET Core Web API**: Dashboard (bank/IFS availability), manual import, company profiles, schedule and logs UI
 * **Background Worker**: Scheduled imports using HostedService and JSON schedule file
 * **Bank Modules**: One module per bank (`MNB`, `ECB`, `BNR`) with resolver-based selection
 * **MNB SOAP Integration**: XML parsing with unit normalization
 * **ECB Data API Integration**: CSV parsing from `https://data-api.ecb.europa.eu/`
 * **BNR XML Integration**: National Bank of Romania reference rates (RON) from `https://curs.bnr.ro/` (`nbrfxrates.xml`, `nbrfxrates10days.xml`, `files/xml/years/nbrfxrates{yyyy}.xml`), `multiplier` mapped to rate unit
-* **UI Bank Selection**: Bank module picker in manual import and worker schedule entries
-* **CSV Export**: CsvHelper-based export endpoints (default module fallback)
+* **Company Profiles**: Company → bank assignment with one set of IFS import settings for every company
+* **CSV Export**: CsvHelper-based export endpoints (`/api/FxRate/csv*`, MNB only, not shown in the UI)
 
 ## Tech Stack
 
@@ -43,30 +43,54 @@ dotnet run --project MultiCountryFxImporter.Api
 dotnet run --project MultiCountryFxImporter.Worker
 ```
 
-## Bank Module Configuration
+## Company Import Profiles
 
-* Manual import endpoints accept optional `bankModule`:
-  * `POST /api/CurrencyRatesImport/current?company=...&environment=...&bankModule=...`
-  * `POST /api/CurrencyRatesImport/date?company=...&date=yyyy-MM-dd&environment=...&bankModule=...`
-* UI configuration endpoint:
-  * `GET /api/import-options`
-* Worker schedule file supports:
-  * `workerSchedule.environments[].bankModule`
-* Backward compatibility:
-  * missing `bankModule` defaults to `MNB`
+Every IFS company has exactly one import profile (stored in `worker-schedule.json` under `companyProfiles`,
+edited on the **Companies** page / `PUT /api/company-profiles`):
+
+| Field | Meaning |
+|---|---|
+| `company` | IFS company code |
+| `bankModule` | Rate source: `MNB`, `ECB`, `BNR` |
+| `refCurrencyCode` | Optional; defaults to the bank currency (`HUF`, `EUR`, `RON`) |
+| `currencyType`, `cTableNo` | IFS currency type and table (table defaults to the bank code) |
+| `defaultDirectCurrencyRateRound` | Decimals when IFS has none for a currency |
+| `validFromPolicy` | `SameDay` (rate of D valid from D) or `NextBankingDay` (valid from the next weekday) |
+| `environments` | Allowed IFS environments (empty = all) |
+| `enabled` | Disabled companies are not imported |
+
+Manual imports and the worker use the same pipeline (`CurrencyRatesImportService`): profile → IFS company currencies →
+bank rates → IFS `import-single`. When the bank quotes a currency per N units (e.g. HUF per 100) and IFS uses a different
+conversion factor, the rate is rescaled to the IFS factor. Every run is recorded in `import-history.db` (SQLite, next to
+`worker-schedule.json`).
+
+Files without `companyProfiles` are migrated automatically: one profile per company found in the schedule, using the old
+per-entry `bankModule` (missing = `MNB`). The profiles are written on the next save (previous file kept as `*.bak`).
+
+## API
+
+All endpoints require sign-in; imports and configuration changes require the `Admin` or `PowerAdmin` role.
+
+* `GET /api/dashboard?refresh=` – bank and IFS availability (cached 5 min) + latest import per company
+* `POST /api/imports` – `{ environment, company, mode: Current|Date|Range, from, to, dryRun }`
+* `GET /api/imports/history?company=&take=`
+* `GET|PUT /api/company-profiles`
+* `GET|PUT /api/worker-schedule` – schedule entries are `environment + company + runAtLocalTime`
+* `GET /api/import-options`
+* Legacy: `POST /api/CurrencyRatesImport/current|date?company=...&environment=...&bankModule=...` – same pipeline;
+  a `bankModule` different from the company profile is rejected
 
 ## How To Add Another Bank Module
 
 1. Add an importer class implementing `IBankCurrencyImporter` in `MultiCountryFxImporter.Infrastructure`.
-2. Define `ModuleDefinition` (`Code`, `DisplayName`, `DefaultRefCurrencyCode`).
-3. Register importer in API and Worker DI as `IBankCurrencyImporter`.
-4. Add and bind module API options (if required) in both `Program.cs` files.
-5. Verify the module appears in `/api/import-options` and UI dropdowns.
-6. Validate schedule entries and worker runs with the new `bankModule` code.
+2. Define `ModuleDefinition` (`Code`, `DisplayName`, `DefaultRefCurrencyCode`, `PublicationTime`, `PublicationTimeZoneId`).
+3. Implement `ProbeAsync` with `BankProbe.RunAsync` (latest publication date only, no snapshot files).
+4. Register the importer in API and Worker DI as `IBankCurrencyImporter`, and bind its options in both `Program.cs` files.
+5. Assign the bank to a company on the Companies page and check the Dashboard.
 
 ## Notes
 
 * Reference currency defaults are bank-specific (`MNB=HUF`, `ECB=EUR`, `BNR=RON`) with global fallback.
 * BNR: the legacy `https://www.bnr.ro/nbrfxrates.xml` URLs redirect to the BNR home page; use `BnrApi:BaseUrl = https://curs.bnr.ro/`. Rates are published on Romanian banking days around 13:00 Bucharest time.
-* The worker deduplicates daily runs by `Environment + Company + BankModule`.
+* The worker deduplicates daily runs by `Environment + Company` (older state keyed per bank module is migrated).
 * The solution follows clean architecture principles for maintainability.

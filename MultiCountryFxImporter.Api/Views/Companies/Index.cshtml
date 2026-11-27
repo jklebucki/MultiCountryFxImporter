@@ -1,0 +1,247 @@
+@{
+    ViewData["Title"] = "Companies";
+}
+
+<div id="app" v-cloak>
+    <header class="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+            <h1 class="text-4xl md:text-5xl font-semibold text-white">Companies</h1>
+            <p class="text-slate-300 mt-3 max-w-2xl">
+                Assign each IFS company to the bank its rates come from. The same settings drive manual imports and the worker schedule.
+            </p>
+        </div>
+        <button class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold transition" @@click="addProfile">
+            Add company
+        </button>
+    </header>
+
+    <div v-if="migrated" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+        These assignments were generated from the old worker schedule (where the bank was chosen per entry). Review them and click
+        <strong>Save</strong> to store them; until then the worker uses the generated values.
+    </div>
+    <div v-if="errors.length" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">
+        <p class="font-semibold mb-1">Not saved:</p>
+        <p v-for="error in errors" :key="error">{{ error }}</p>
+    </div>
+    <div v-if="savedAt" class="mb-6 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">
+        Saved {{ savedAt }}. The worker picks up the change within 30 seconds.
+    </div>
+
+    <section class="space-y-4">
+        <p v-if="!loading && profiles.length === 0" class="text-sm text-slate-400">No companies yet.</p>
+        <article v-for="(profile, index) in profiles" :key="profile.key"
+                 class="rounded-2xl border bg-slate-900/70 p-5"
+                 :class="profile.enabled ? 'border-slate-700/60' : 'border-slate-800 opacity-70'">
+            <div class="grid gap-4 md:grid-cols-4">
+                <div>
+                    <label class="text-xs uppercase text-slate-400">IFS company code</label>
+                    <input v-model="profile.company" @@input="profile.company = profile.company.toUpperCase()"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-semibold" />
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Name</label>
+                    <input v-model="profile.displayName" placeholder="e.g. … SRL (RO)"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label class="text-xs uppercase text-slate-400">Bank</label>
+                    <select v-model="profile.bankModule" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                        <option v-for="bank in banks" :key="bank.code" :value="bank.code">{{ bank.code }} – {{ bank.displayName }}</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="text-xs uppercase text-slate-400">Reference currency</label>
+                    <input v-model="profile.refCurrencyCode" :placeholder="bankDefaultRef(profile.bankModule) + ' (bank default)'" maxlength="3"
+                           @@input="profile.refCurrencyCode = (profile.refCurrencyCode || '').toUpperCase()"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label class="text-xs uppercase text-slate-400">IFS currency type</label>
+                    <input v-model="profile.currencyType" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label class="text-xs uppercase text-slate-400">IFS currency table (CTableNo)</label>
+                    <input v-model="profile.cTableNo" :placeholder="profile.bankModule + ' (bank code)'"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label class="text-xs uppercase text-slate-400">Default decimals</label>
+                    <input v-model.number="profile.defaultDirectCurrencyRateRound" type="number" min="0" max="10"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    <p class="mt-1 text-[11px] text-slate-500">Used when IFS has no decimals for a currency.</p>
+                </div>
+
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Valid from in IFS</label>
+                    <select v-model="profile.validFromPolicy" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                        <option value="SameDay">Rate date (rate of day D valid from D)</option>
+                        <option value="NextBankingDay">Next weekday (rate of day D valid from D+1)</option>
+                    </select>
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Allowed IFS environments</label>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <label v-for="env in environments" :key="env"
+                               class="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-sm cursor-pointer"
+                               :class="profile.environments.includes(env) ? 'bg-indigo-500/20 border-indigo-400/60 text-white' : 'text-slate-300'">
+                            <input type="checkbox" class="accent-indigo-500" :value="env" v-model="profile.environments" />{{ env }}
+                        </label>
+                    </div>
+                    <p class="mt-1 text-[11px] text-slate-500">None selected = all environments.</p>
+                </div>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div class="text-xs text-slate-400">
+                    Schedule:
+                    <span v-if="scheduleFor(profile.company).length === 0">not scheduled</span>
+                    <span v-for="entry in scheduleFor(profile.company)" :key="entry.environment"
+                          class="ml-1 inline-block rounded-md bg-slate-800 px-1.5 py-0.5 text-slate-200">{{ entry.environment }} {{ entry.runAtLocalTime }}</span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <label class="inline-flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                        <input type="checkbox" class="accent-emerald-500" v-model="profile.enabled" /> Enabled
+                    </label>
+                    <button class="px-3 py-1.5 rounded-lg border border-rose-500/60 text-rose-100 text-sm hover:bg-rose-500/20 transition"
+                            @@click="removeProfile(index)">Remove</button>
+                </div>
+            </div>
+        </article>
+    </section>
+
+    <div class="mt-6 flex items-center gap-3">
+        <button class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition disabled:opacity-50"
+                :disabled="saving" @@click="save">{{ saving ? "Saving…" : "Save" }}</button>
+        <button class="px-5 py-2 rounded-lg border border-slate-600 text-slate-200 text-sm hover:bg-slate-800/50 transition" @@click="load">
+            Discard changes
+        </button>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script>
+        const { createApp } = Vue;
+        let nextKey = 1;
+        createApp({
+            data() {
+                return {
+                    fx: window.fxUi,
+                    profiles: [],
+                    banks: [],
+                    environments: [],
+                    schedule: [],
+                    migrated: false,
+                    errors: [],
+                    savedAt: null,
+                    loading: true,
+                    saving: false
+                };
+            },
+            async mounted() {
+                await this.load();
+            },
+            methods: {
+                toEditable(profile) {
+                    return {
+                        key: nextKey++,
+                        company: profile.company || "",
+                        displayName: profile.displayName || "",
+                        bankModule: profile.bankModule || (this.banks[0]?.code ?? ""),
+                        refCurrencyCode: profile.refCurrencyCode || "",
+                        currencyType: profile.currencyType || "1",
+                        defaultDirectCurrencyRateRound: profile.defaultDirectCurrencyRateRound ?? 2,
+                        cTableNo: profile.cTableNo || "",
+                        validFromPolicy: profile.validFromPolicy || "SameDay",
+                        environments: (profile.environments || []).map(env => this.environments.find(known => known.toUpperCase() === env.toUpperCase()) || env),
+                        enabled: profile.enabled !== false
+                    };
+                },
+                async load() {
+                    this.loading = true;
+                    this.errors = [];
+                    this.savedAt = null;
+                    try {
+                        const [optionsResponse, scheduleResponse] = await Promise.all([
+                            fetch("/api/import-options"),
+                            fetch("/api/worker-schedule")
+                        ]);
+                        const options = await this.fx.readJson(optionsResponse);
+                        if (!optionsResponse.ok) {
+                            this.errors = [this.fx.errorText(options, optionsResponse)];
+                            return;
+                        }
+                        this.banks = options.availableBankModules || [];
+                        this.environments = options.availableEnvironments || [];
+
+                        const file = scheduleResponse.ok ? await scheduleResponse.json() : {};
+                        this.schedule = file.workerSchedule?.environments || [];
+                        this.migrated = !!file.profilesMigratedFromLegacy;
+                        this.profiles = (file.companyProfiles || options.companyProfiles || []).map(this.toEditable);
+                    } catch (error) {
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                bankDefaultRef(code) {
+                    return this.banks.find(bank => bank.code === code)?.defaultRefCurrencyCode || "";
+                },
+                scheduleFor(company) {
+                    return this.schedule.filter(entry => (entry.company || "").toUpperCase() === (company || "").toUpperCase());
+                },
+                addProfile() {
+                    this.profiles.push(this.toEditable({}));
+                },
+                removeProfile(index) {
+                    const profile = this.profiles[index];
+                    if (this.scheduleFor(profile.company).length > 0) {
+                        this.errors = [`Company '${profile.company}' is in the worker schedule. Remove its schedule entries first.`];
+                        return;
+                    }
+                    if (profile.company && !window.confirm(`Remove company ${profile.company}?`)) {
+                        return;
+                    }
+                    this.profiles.splice(index, 1);
+                },
+                async save() {
+                    this.saving = true;
+                    this.errors = [];
+                    this.savedAt = null;
+                    const payload = this.profiles.map(profile => ({
+                        company: profile.company.trim(),
+                        displayName: profile.displayName.trim(),
+                        bankModule: profile.bankModule,
+                        refCurrencyCode: profile.refCurrencyCode.trim() || null,
+                        currencyType: String(profile.currencyType ?? "").trim(),
+                        defaultDirectCurrencyRateRound: Number.isFinite(profile.defaultDirectCurrencyRateRound) ? profile.defaultDirectCurrencyRateRound : 2,
+                        cTableNo: profile.cTableNo.trim() || null,
+                        validFromPolicy: profile.validFromPolicy,
+                        environments: profile.environments,
+                        enabled: profile.enabled
+                    }));
+                    try {
+                        const response = await fetch("/api/company-profiles", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(payload)
+                        });
+                        const body = await this.fx.readJson(response);
+                        if (!response.ok) {
+                            this.errors = Array.isArray(body?.errors) ? body.errors : [this.fx.errorText(body, response)];
+                            return;
+                        }
+                        this.profiles = body.profiles.map(this.toEditable);
+                        this.migrated = false;
+                        this.savedAt = new Date().toLocaleString();
+                    } catch (error) {
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.saving = false;
+                    }
+                }
+            }
+        }).mount("#app");
+    </script>
+}

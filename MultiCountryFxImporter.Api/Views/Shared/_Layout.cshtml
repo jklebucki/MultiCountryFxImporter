@@ -1,5 +1,16 @@
 @{
     var title = ViewData["Title"] as string ?? "MultiCountryFxImporter";
+    var path = Context.Request.Path.Value ?? "/";
+    var isAuthenticated = User?.Identity?.IsAuthenticated == true;
+    var isImportAdmin = isAuthenticated && (User!.IsInRole("Admin") || User.IsInRole("PowerAdmin"));
+
+    string NavClass(string href)
+    {
+        var active = href == "/" ? path == "/" : path.StartsWith(href, StringComparison.OrdinalIgnoreCase);
+        return active
+            ? "px-4 py-2 rounded-full border border-indigo-400/70 bg-indigo-500/20 text-white transition"
+            : "px-4 py-2 rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800/50 transition";
+    }
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -8,6 +19,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@title</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>[v-cloak] { display: none; }</style>
     @RenderSection("Styles", required: false)
 </head>
 <body class="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-slate-100">
@@ -15,28 +27,28 @@
         <div class="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-3">
             <div>
                 <p class="text-xs uppercase tracking-[0.35em] text-indigo-200/70">MultiCountryFxImporter</p>
-                <p class="text-lg font-semibold text-white">Dashboard</p>
+                <p class="text-lg font-semibold text-white">@title</p>
             </div>
-            <nav class="flex flex-wrap items-center gap-3 text-sm">
-                <a href="/" class="px-4 py-2 rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800/50 transition">
-                    API Console
-                </a>
-                <a href="/about" class="px-4 py-2 rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800/50 transition">
-                    About
-                </a>
-                <a href="/worker-schedule" class="px-4 py-2 rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800/50 transition">
-                    Worker Schedule
-                </a>
-                <a href="/logs" class="px-4 py-2 rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800/50 transition">
-                    Logs
-                </a>
-                @if (User?.Identity?.IsAuthenticated == true && User.IsInRole("Admin"))
+            <nav class="flex flex-wrap items-center gap-2 text-sm">
+                @if (isAuthenticated)
+                {
+                    <a href="/" class="@NavClass("/")">Dashboard</a>
+                }
+                @if (isImportAdmin)
+                {
+                    <a href="/import" class="@NavClass("/import")">Manual Import</a>
+                    <a href="/worker-schedule" class="@NavClass("/worker-schedule")">Worker Schedule</a>
+                    <a href="/companies" class="@NavClass("/companies")">Companies</a>
+                }
+                <a href="/logs" class="@NavClass("/logs")">Logs</a>
+                <a href="/about" class="@NavClass("/about")">About</a>
+                @if (isAuthenticated && User!.IsInRole("Admin"))
                 {
                     <a href="/admin/users" class="px-4 py-2 rounded-full border border-amber-500/60 text-amber-100 hover:bg-amber-500/20 transition">
                         Admin
                     </a>
                 }
-                @if (User?.Identity?.IsAuthenticated == true)
+                @if (isAuthenticated)
                 {
                     <form method="post" action="/account/logout" class="inline">
                         @Html.AntiForgeryToken()
@@ -62,6 +74,58 @@
         @RenderBody()
     </main>
 
+    <script>
+        // Shared UI helpers for the Vue pages.
+        window.fxUi = {
+            statusBadge(status) {
+                const map = {
+                    Up: "bg-emerald-500/15 text-emerald-200 border-emerald-500/40",
+                    Success: "bg-emerald-500/15 text-emerald-200 border-emerald-500/40",
+                    Stale: "bg-amber-500/15 text-amber-200 border-amber-500/40",
+                    PartialSuccess: "bg-amber-500/15 text-amber-200 border-amber-500/40",
+                    NoData: "bg-slate-500/15 text-slate-200 border-slate-500/40",
+                    Preview: "bg-sky-500/15 text-sky-200 border-sky-500/40",
+                    Down: "bg-rose-500/15 text-rose-200 border-rose-500/40",
+                    Failed: "bg-rose-500/15 text-rose-200 border-rose-500/40"
+                };
+                return "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-semibold " +
+                    (map[status] || "bg-slate-700/30 text-slate-300 border-slate-600");
+            },
+            statusDot(status) {
+                const map = { Up: "bg-emerald-400", Stale: "bg-amber-400", Down: "bg-rose-500" };
+                return "inline-block h-2.5 w-2.5 rounded-full " + (map[status] || "bg-slate-500");
+            },
+            statusLabel(status) {
+                const map = { PartialSuccess: "Partial", NoData: "No data" };
+                return map[status] || status;
+            },
+            formatDateTime(value) {
+                if (!value) return "–";
+                const date = new Date(value);
+                return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+            },
+            formatRate(value) {
+                if (value === null || value === undefined) return "–";
+                return Number(value).toLocaleString(undefined, { maximumFractionDigits: 6 });
+            },
+            async readJson(response) {
+                const raw = await response.text();
+                if (!raw) return null;
+                try { return JSON.parse(raw); } catch { return { message: raw }; }
+            },
+            errorText(payload, response) {
+                if (payload && Array.isArray(payload.errors)) return payload.errors.join("\n");
+                if (payload && payload.errors && typeof payload.errors === "object") {
+                    return Object.values(payload.errors).flat().join("\n");
+                }
+                if (payload && payload.message) return payload.message;
+                if (payload && payload.title) return payload.title;
+                if (response && response.status === 401) return "Your session has expired. Sign in again.";
+                if (response && response.status === 403) return "You do not have permission for this action.";
+                return response ? `${response.status} ${response.statusText}` : "Request failed.";
+            }
+        };
+    </script>
     @RenderSection("Scripts", required: false)
 </body>
 </html>

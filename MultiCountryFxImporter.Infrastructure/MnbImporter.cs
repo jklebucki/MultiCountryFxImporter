@@ -23,8 +23,26 @@ namespace MultiCountryFxImporter.Infrastructure
         {
             Code = BankModuleCatalog.MnbCode,
             DisplayName = "Magyar Nemzeti Bank",
-            DefaultRefCurrencyCode = "HUF"
+            DefaultRefCurrencyCode = "HUF",
+            PublicationTime = new TimeOnly(12, 0),
+            PublicationTimeZoneId = "Europe/Budapest"
         };
+
+        public Task<BankAvailability> ProbeAsync(CancellationToken cancellationToken)
+            => BankProbe.RunAsync(ModuleDefinition, async token =>
+            {
+                var response = await _client
+                    .GetCurrentExchangeRatesAsync(new GetCurrentExchangeRatesRequestBody())
+                    .WaitAsync(token);
+                var xml = response.GetCurrentExchangeRatesResponse1.GetCurrentExchangeRatesResult;
+                if (string.IsNullOrWhiteSpace(xml))
+                {
+                    return null;
+                }
+
+                var rates = ParseRates(XDocument.Parse(xml));
+                return rates.Count == 0 ? null : DateOnly.FromDateTime(rates.Max(rate => rate.Date));
+            }, cancellationToken);
 
         public async Task<IEnumerable<FxRate>> ImportAsync(
             DateTime? startDate = null,

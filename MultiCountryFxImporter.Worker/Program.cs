@@ -2,7 +2,6 @@ using MultiCountryFxImporter.MnbClient;
 using MultiCountryFxImporter.Worker;
 using MultiCountryFxImporter.Infrastructure;
 using MultiCountryFxImporter.Core.Interfaces;
-using MultiCountryFxImporter.Core.Models;
 using Serilog;
 using MultiCountryFxImporter.Worker.Services;
 
@@ -10,10 +9,10 @@ var builder = Host.CreateApplicationBuilder(args);
 
 var scheduleConfig = builder.Configuration.GetSection("WorkerScheduleConfig").Get<WorkerScheduleConfigOptions>()
     ?? new WorkerScheduleConfigOptions();
-var schedulePath = Path.IsPathRooted(scheduleConfig.Path)
+var schedulePath = Path.GetFullPath(Path.IsPathRooted(scheduleConfig.Path)
     ? scheduleConfig.Path
-    : Path.Combine(builder.Environment.ContentRootPath, scheduleConfig.Path);
-builder.Configuration.AddJsonFile(schedulePath, optional: true, reloadOnChange: true);
+    : Path.Combine(builder.Environment.ContentRootPath, scheduleConfig.Path));
+var scheduleDirectory = Path.GetDirectoryName(schedulePath) ?? builder.Environment.ContentRootPath;
 
 builder.Services.AddSerilog((_, configuration) =>
 {
@@ -28,7 +27,6 @@ builder.Services.AddSerilog((_, configuration) =>
 
 builder.Services.Configure<WorkerOptions>(builder.Configuration.GetSection("Worker"));
 builder.Services.Configure<CurrencyRatesApiOptions>(builder.Configuration.GetSection("CurrencyRatesApi"));
-builder.Services.Configure<WorkerScheduleOptions>(builder.Configuration.GetSection("WorkerSchedule"));
 builder.Services.Configure<EcbApiOptions>(builder.Configuration.GetSection("EcbApi"));
 builder.Services.Configure<BnrApiOptions>(builder.Configuration.GetSection("BnrApi"));
 
@@ -57,6 +55,8 @@ builder.Services.AddHttpClient<BnrImporter>(client =>
     }
 });
 
+builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(schedulePath));
+builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(Path.Combine(scheduleDirectory, "import-history.db")));
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddSingleton<WorkerRunStateStore>();
 builder.Services.AddScoped<MnbImporter>();
@@ -65,6 +65,7 @@ builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProv
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<EcbImporter>());
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<BnrImporter>());
 builder.Services.AddScoped<ICurrencyImporterResolver, CurrencyImporterResolver>();
+builder.Services.AddScoped<ICurrencyRatesImportService, CurrencyRatesImportService>();
 
 var host = builder.Build();
 host.Run();

@@ -21,8 +21,21 @@ public sealed class EcbImporter : IBankCurrencyImporter
     {
         Code = BankModuleCatalog.EcbCode,
         DisplayName = "European Central Bank",
-        DefaultRefCurrencyCode = BaseCurrency
+        DefaultRefCurrencyCode = BaseCurrency,
+        PublicationTime = new TimeOnly(16, 0),
+        PublicationTimeZoneId = "Europe/Berlin"
     };
+
+    public Task<BankAvailability> ProbeAsync(CancellationToken cancellationToken)
+        => BankProbe.RunAsync(ModuleDefinition, async token =>
+        {
+            var requestUri = $"service/data/EXR/{SeriesPrefix}.USD.{BaseCurrency}.{ExrType}.{ExrSuffix}?format=csvdata&lastNObservations=1";
+            using var response = await _httpClient.GetAsync(requestUri, token);
+            response.EnsureSuccessStatusCode();
+            var content = await response.Content.ReadAsStringAsync(token);
+            var rates = string.IsNullOrWhiteSpace(content) ? Array.Empty<FxRate>() : ParseRates(content);
+            return rates.Count == 0 ? (DateOnly?)null : DateOnly.FromDateTime(rates.Max(rate => rate.Date));
+        }, cancellationToken);
 
     public async Task<IEnumerable<FxRate>> ImportAsync(
         DateTime? startDate = null,

@@ -50,10 +50,10 @@ worker-schedule.json
 
 ## Key behaviors
 
-* Manual import accepts optional `bankModule`; missing value defaults to `MNB`.
-* Worker schedule supports per-entry `bankModule`.
-* Worker daily deduplication key: `Environment|Company|BankModule`.
-* UI lists available modules and environments from `/api/import-options`.
+* Company import profiles (`companyProfiles` in worker-schedule.json) assign each company to one bank module.
+* Manual imports (`POST /api/imports`) and the worker share `CurrencyRatesImportService`; runs are stored in `import-history.db`.
+* Worker daily deduplication key: `Environment|Company`.
+* Dashboard (`/`) shows bank and IFS availability (`/api/dashboard`, cached 5 min).
 * `ECB` module uses official ECB Data API (`format=csvdata`).
 * `BNR` module uses National Bank of Romania XML feeds from `https://curs.bnr.ro/` (latest / 10 days / yearly file picked by requested dates).
 

@@ -1,11 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
-using MultiCountryFxImporter.Infrastructure;
 using MultiCountryFxImporter.Worker.Models;
 
 namespace MultiCountryFxImporter.Worker.Services;
 
+/// <summary>
+/// Persists the last scheduled run date per Environment + Company (worker-run-state.json).
+/// Older files keyed by Environment + Company + BankModule are read and collapsed to the new key.
+/// </summary>
 public class WorkerRunStateStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -27,29 +30,27 @@ public class WorkerRunStateStore
         _path = Path.Combine(directory, "worker-run-state.json");
     }
 
+    public static string BuildKey(string environment, string company)
+        => string.Join("|", environment.Trim().ToUpperInvariant(), company.Trim().ToUpperInvariant());
+
     public async Task<Dictionary<string, DateOnly>> ReadAsync(CancellationToken cancellationToken)
     {
+        var result = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
         if (!File.Exists(_path))
         {
-            return new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
+            return result;
         }
 
         var content = await File.ReadAllTextAsync(_path, cancellationToken);
         if (string.IsNullOrWhiteSpace(content))
         {
-            return new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
+            return result;
         }
 
         try
         {
             var parsed = JsonSerializer.Deserialize<WorkerRunStateFile>(content, JsonOptions);
-            if (parsed?.Entries is null)
-            {
-                return new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            var result = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in parsed.Entries)
+            foreach (var entry in parsed?.Entries ?? new List<WorkerRunStateEntry>())
             {
                 if (string.IsNullOrWhiteSpace(entry.Environment) || string.IsNullOrWhiteSpace(entry.Company))
                 {
@@ -61,19 +62,20 @@ public class WorkerRunStateStore
                     continue;
                 }
 
-                var bankModule = string.IsNullOrWhiteSpace(entry.BankModule)
-                    ? BankModuleCatalog.DefaultModuleCode
-                    : entry.BankModule;
-                var key = BuildKey(entry.Environment, entry.Company, bankModule);
-                result[key] = date;
+                // Legacy entries may exist per bank module; keep the latest date per Environment + Company.
+                var key = BuildKey(entry.Environment, entry.Company);
+                if (!result.TryGetValue(key, out var existing) || existing < date)
+                {
+                    result[key] = date;
+                }
             }
-
-            return result;
         }
         catch (JsonException)
         {
             return new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
         }
+
+        return result;
     }
 
     public async Task WriteAsync(IReadOnlyDictionary<string, DateOnly> state, CancellationToken cancellationToken)
@@ -84,54 +86,26 @@ public class WorkerRunStateStore
             Directory.CreateDirectory(directory);
         }
 
-        var entries = state
-            .Select(kvp => ParseKey(kvp.Key, kvp.Value))
-            .Where(entry => entry is not null)
-            .Select(entry => entry!)
-            .ToList();
+        var entries = new List<WorkerRunStateEntry>();
+        foreach (var (key, date) in state)
+        {
+            var parts = key.Split('|');
+            if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
+            {
+                continue;
+            }
 
-        var payload = new WorkerRunStateFile { Entries = entries };
-        var content = JsonSerializer.Serialize(payload, JsonOptions);
+            entries.Add(new WorkerRunStateEntry
+            {
+                Environment = parts[0],
+                Company = parts[1],
+                LastRunDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            });
+        }
+
+        var content = JsonSerializer.Serialize(new WorkerRunStateFile { Entries = entries }, JsonOptions);
         var tempPath = _path + ".tmp";
         await File.WriteAllTextAsync(tempPath, content, cancellationToken);
         File.Move(tempPath, _path, true);
-    }
-
-    private static string BuildKey(string environment, string company, string bankModule)
-        => string.Join(
-            "|",
-            environment.Trim().ToUpperInvariant(),
-            company.Trim().ToUpperInvariant(),
-            BankModuleCatalog.NormalizeCode(bankModule));
-
-    private static WorkerRunStateEntry? ParseKey(string key, DateOnly date)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return null;
-        }
-
-        var parts = key.Split('|', StringSplitOptions.None);
-        if (parts.Length is < 2 or > 3)
-        {
-            return null;
-        }
-
-        var environment = parts[0];
-        var company = parts[1];
-        var bankModule = parts.Length == 3 ? parts[2] : BankModuleCatalog.DefaultModuleCode;
-
-        if (string.IsNullOrWhiteSpace(environment) || string.IsNullOrWhiteSpace(company))
-        {
-            return null;
-        }
-
-        return new WorkerRunStateEntry
-        {
-            Environment = environment.Trim().ToUpperInvariant(),
-            Company = company.Trim().ToUpperInvariant(),
-            BankModule = BankModuleCatalog.NormalizeCode(bankModule),
-            LastRunDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-        };
     }
 }

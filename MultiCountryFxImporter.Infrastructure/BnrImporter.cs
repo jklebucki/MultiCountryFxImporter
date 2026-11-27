@@ -30,8 +30,20 @@ public sealed class BnrImporter : IBankCurrencyImporter
     {
         Code = BankModuleCatalog.BnrCode,
         DisplayName = "Banca Națională a României",
-        DefaultRefCurrencyCode = BaseCurrency
+        DefaultRefCurrencyCode = BaseCurrency,
+        PublicationTime = new TimeOnly(13, 0),
+        PublicationTimeZoneId = "Europe/Bucharest"
     };
+
+    public Task<BankAvailability> ProbeAsync(CancellationToken cancellationToken)
+        => BankProbe.RunAsync(ModuleDefinition, async token =>
+        {
+            using var response = await _httpClient.GetAsync(CurrentPath, token);
+            response.EnsureSuccessStatusCode();
+            var content = await response.Content.ReadAsStringAsync(token);
+            var rates = string.IsNullOrWhiteSpace(content) ? Array.Empty<FxRate>() : ParseRates(content);
+            return rates.Count == 0 ? (DateOnly?)null : DateOnly.FromDateTime(rates.Max(rate => rate.Date));
+        }, cancellationToken);
 
     public async Task<IEnumerable<FxRate>> ImportAsync(
         DateTime? startDate = null,

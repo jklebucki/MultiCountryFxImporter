@@ -29,12 +29,10 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddScoped<MnbImporter>();
 builder.Services.AddScoped<MNBArfolyamServiceSoapClient>();
 builder.Services.Configure<CurrencyRatesApiOptions>(builder.Configuration.GetSection("CurrencyRatesApi"));
-builder.Services.Configure<CurrencyRatesImportOptions>(builder.Configuration.GetSection("CurrencyRatesImport"));
 builder.Services.Configure<WorkerScheduleConfigOptions>(builder.Configuration.GetSection("WorkerScheduleConfig"));
 builder.Services.Configure<LogViewerOptions>(builder.Configuration.GetSection("LogViewer"));
 builder.Services.Configure<EcbApiOptions>(builder.Configuration.GetSection("EcbApi"));
 builder.Services.Configure<BnrApiOptions>(builder.Configuration.GetSection("BnrApi"));
-builder.Services.AddSingleton<MultiCountryFxImporter.Api.Services.WorkerScheduleStore>();
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection("Smtp"));
 
 var scheduleConfig = builder.Configuration.GetSection("WorkerScheduleConfig").Get<WorkerScheduleConfigOptions>()
@@ -46,6 +44,12 @@ var scheduleFullPath = Path.IsPathRooted(schedulePath)
 scheduleFullPath = Path.GetFullPath(scheduleFullPath);
 var scheduleDirectory = Path.GetDirectoryName(scheduleFullPath) ?? builder.Environment.ContentRootPath;
 var authDbPath = Path.Combine(scheduleDirectory, "auth.db");
+var importHistoryDbPath = Path.Combine(scheduleDirectory, "import-history.db");
+
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(scheduleFullPath));
+builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(importHistoryDbPath));
+builder.Services.AddSingleton<BankStatusService>();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {
@@ -127,6 +131,7 @@ builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProv
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<EcbImporter>());
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<BnrImporter>());
 builder.Services.AddScoped<ICurrencyImporterResolver, CurrencyImporterResolver>();
+builder.Services.AddScoped<ICurrencyRatesImportService, CurrencyRatesImportService>();
 builder.Services.AddScoped<ICurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<ICurrencyImporterResolver>().Resolve(null));
 
 var app = builder.Build();

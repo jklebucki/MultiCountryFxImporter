@@ -1,356 +1,204 @@
 @{
-    ViewData["Title"] = "Currency Rates API Console";
-}
-@section Styles {
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" />
+    ViewData["Title"] = "Dashboard";
+    var canImport = User.IsInRole("Admin") || User.IsInRole("PowerAdmin");
 }
 
-<div id="app">
-    <header class="mb-10">
-        <h1 class="text-4xl md:text-5xl font-semibold text-white mt-2">Currency Rates API Console</h1>
-        <p class="text-slate-300 mt-4 max-w-2xl">
-            Interactive dashboard for the API endpoints. Trigger imports, fetch CSV outputs, and inspect detailed results
-            without leaving the browser.
-        </p>
+<div id="app" v-cloak>
+    <header class="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+            <h1 class="text-4xl md:text-5xl font-semibold text-white">FX Sources Status</h1>
+            <p class="text-slate-300 mt-3 max-w-2xl">
+                Availability of the bank rate sources and the IFS CurrencyRates API, and the latest import of every company.
+            </p>
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="text-xs text-slate-400" v-if="data">
+                Checked {{ fx.formatDateTime(data.checkedAtUtc) }} · cached {{ Math.round(data.cacheSeconds / 60) }} min
+            </span>
+            <button class="px-4 py-2 rounded-lg border border-slate-600 text-sm text-slate-100 hover:bg-slate-800/60 transition disabled:opacity-50"
+                    :disabled="loading" @@click="load(true)">
+                {{ loading ? "Checking…" : "Refresh" }}
+            </button>
+        </div>
     </header>
 
-        <section class="grid gap-6 md:grid-cols-2">
-            <div class="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-6 shadow-lg">
-                <h2 class="text-xl font-semibold text-white">Import Current Rates</h2>
-                <p class="text-sm text-slate-300 mt-2">
-                    Pushes the latest rates from the selected bank module into IFS for the selected company.
-                </p>
-                <div class="mt-4 space-y-3">
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Company</label>
-                        <input v-model="current.company" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Environment</label>
-                        <select v-model="current.environment" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-for="env in environments" :key="env" :value="env">{{ env }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Bank Module</label>
-                        <select v-model="current.bankModule" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-for="module in bankModules" :key="module.code" :value="module.code">{{ module.displayName }} ({{ module.code }})</option>
-                        </select>
-                    </div>
-                    <button class="w-full bg-indigo-500 hover:bg-indigo-400 text-white font-semibold py-2 rounded-lg transition" @@click="runCurrent">
-                        Run Import
-                    </button>
-                </div>
-            </div>
+    <div v-if="error" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100 whitespace-pre-line">{{ error }}</div>
 
-            <div class="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-6 shadow-lg">
-                <h2 class="text-xl font-semibold text-white">Import Rates for Date</h2>
-                <p class="text-sm text-slate-300 mt-2">
-                    Imports rates for a specific day from the selected bank module (requires IFS currency list).
-                </p>
-                <div class="mt-4 space-y-3">
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Company</label>
-                        <input v-model="dateImport.company" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Date (yyyy-MM-dd)</label>
-                        <input data-datepicker v-model="dateImport.date" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Environment</label>
-                        <select v-model="dateImport.environment" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-for="env in environments" :key="env" :value="env">{{ env }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Bank Module</label>
-                        <select v-model="dateImport.bankModule" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-for="module in bankModules" :key="module.code" :value="module.code">{{ module.displayName }} ({{ module.code }})</option>
-                        </select>
-                    </div>
-                    <button class="w-full bg-emerald-500 hover:bg-emerald-400 text-white font-semibold py-2 rounded-lg transition" @@click="runDateImport">
-                        Run Import
-                    </button>
-                </div>
-            </div>
-
-            <div class="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-6 shadow-lg">
-                <h2 class="text-xl font-semibold text-white">Fetch CSV (Current)</h2>
-                <p class="text-sm text-slate-300 mt-2">
-                    Downloads current rates from MNB and returns a CSV file.
-                </p>
-                <div class="mt-4 space-y-3">
-                    <button class="w-full bg-slate-200 text-slate-900 font-semibold py-2 rounded-lg hover:bg-white transition" @@click="runCsvCurrent">
-                        Fetch CSV
-                    </button>
-                </div>
-            </div>
-
-            <div class="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-6 shadow-lg">
-                <h2 class="text-xl font-semibold text-white">Fetch CSV for Date</h2>
-                <p class="text-sm text-slate-300 mt-2">
-                    Downloads rates for a specific day, with optional currency filter.
-                </p>
-                <div class="mt-4 space-y-3">
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Date (yyyy-MM-dd)</label>
-                        <input data-datepicker v-model="csvDate.date" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Currencies (comma separated)</label>
-                        <input v-model="csvDate.currencies" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </div>
-                    <button class="w-full bg-sky-500 hover:bg-sky-400 text-white font-semibold py-2 rounded-lg transition" @@click="runCsvDate">
-                        Fetch CSV
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <section class="mt-10 bg-slate-950/70 border border-slate-800 rounded-2xl p-6">
-            <div class="flex items-center justify-between gap-4">
-                <h2 class="text-xl font-semibold text-white">Latest Result</h2>
-                <button class="text-xs uppercase tracking-wide text-slate-400 hover:text-slate-200" @@click="clearResult">
-                    Clear
-                </button>
-            </div>
-            <div v-if="result" class="mt-4 space-y-4">
-                <div class="text-sm text-slate-300">
-                    <p><span class="text-slate-400">Endpoint:</span> {{ result.url }}</p>
-                    <p><span class="text-slate-400">Status:</span> {{ result.status }} {{ result.statusText }}</p>
-                    <p><span class="text-slate-400">Timestamp:</span> {{ result.timestamp }}</p>
-                </div>
-                <div v-if="result.isCsv" class="space-y-2">
-                    <p class="text-slate-300 text-sm">CSV Preview</p>
-                    <pre class="bg-slate-900 rounded-lg p-3 text-xs text-slate-200 overflow-auto">{{ result.body }}</pre>
-                </div>
-                <div v-else class="space-y-2">
-                    <p class="text-slate-300 text-sm">Response Body</p>
-                    <pre class="bg-slate-900 rounded-lg p-3 text-xs text-slate-200 overflow-auto">{{ result.body }}</pre>
-                </div>
-            </div>
-            <div v-else class="mt-4 text-sm text-slate-400">
-                Run an action to see detailed output.
-            </div>
-        </section>
+    <div v-if="data && data.profilesMigratedFromLegacy" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+        Company → bank assignments were generated from the old worker schedule.
+        @if (canImport)
+        {
+            <span>Review them on the <a href="/companies" class="underline">Companies</a> page and save to make them permanent.</span>
+        }
+        else
+        {
+            <span>An administrator should review and save them on the Companies page.</span>
+        }
     </div>
+
+    <div v-if="!data && loading" class="text-slate-400 text-sm">Checking bank sources…</div>
+
+    <template v-if="data">
+        <section class="grid gap-4 md:grid-cols-2 mb-8">
+            <div class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+                <p class="text-xs uppercase tracking-wide text-slate-400">Bank sources</p>
+                <p class="mt-2 text-3xl font-semibold text-white">{{ banksUp }} / {{ data.banks.length }} <span class="text-base font-normal text-slate-300">up to date</span></p>
+            </div>
+            <div class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+                <p class="text-xs uppercase tracking-wide text-slate-400">IFS CurrencyRates API</p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                    <span v-for="env in data.ifs" :key="env.environment" :class="fx.statusBadge(env.status)" :title="env.message || ''">
+                        <span :class="fx.statusDot(env.status)"></span>{{ env.environment }}
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <h2 class="text-xl font-semibold text-white mb-4">Banks</h2>
+        <section class="grid gap-4 md:grid-cols-3 mb-10">
+            <article v-for="bank in data.banks" :key="bank.code" class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <p class="text-xs uppercase tracking-wide text-slate-400">{{ bank.code }}</p>
+                        <h3 class="text-lg font-semibold text-white leading-snug">{{ bank.displayName }}</h3>
+                    </div>
+                    <span :class="fx.statusBadge(bank.status)"><span :class="fx.statusDot(bank.status)"></span>{{ bank.status }}</span>
+                </div>
+                <dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                    <dt class="text-slate-400">Latest rates</dt>
+                    <dd class="text-slate-100 text-right">{{ bank.lastPublicationDate || "–" }}</dd>
+                    <dt class="text-slate-400">Expected</dt>
+                    <dd class="text-slate-100 text-right">{{ bank.expectedPublicationDate || "–" }}</dd>
+                    <dt class="text-slate-400">Response time</dt>
+                    <dd class="text-slate-100 text-right">{{ bank.latencyMs }} ms</dd>
+                    <dt class="text-slate-400">Publishes</dt>
+                    <dd class="text-slate-100 text-right text-xs leading-5">{{ bank.publicationSchedule }}</dd>
+                </dl>
+                <p v-if="bank.message" class="text-xs text-slate-300 bg-slate-950/60 rounded-lg p-2">{{ bank.message }}</p>
+                <div class="mt-auto pt-2 border-t border-slate-800 text-xs text-slate-400">
+                    Companies:
+                    <span v-if="companiesForBank(bank.code).length === 0">none</span>
+                    <span v-for="company in companiesForBank(bank.code)" :key="company.company"
+                          class="ml-1 inline-block rounded-md bg-slate-800 px-1.5 py-0.5 text-slate-200">{{ company.company }}</span>
+                </div>
+            </article>
+        </section>
+
+        <h2 class="text-xl font-semibold text-white mb-4">IFS environments</h2>
+        <section class="grid gap-4 md:grid-cols-3 mb-10">
+            <article v-for="env in data.ifs" :key="env.environment" class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-white">{{ env.environment }}</h3>
+                    <span :class="fx.statusBadge(env.status)"><span :class="fx.statusDot(env.status)"></span>{{ env.status }}</span>
+                </div>
+                <p class="mt-2 text-sm text-slate-300" v-if="env.probeCompany">
+                    {{ env.currencyCount ?? "–" }} currencies for {{ env.probeCompany }} · {{ env.latencyMs }} ms
+                </p>
+                <p v-if="env.message" class="mt-2 text-xs text-slate-300 bg-slate-950/60 rounded-lg p-2">{{ env.message }}</p>
+            </article>
+        </section>
+
+        <h2 class="text-xl font-semibold text-white mb-4">Companies</h2>
+        <section class="rounded-2xl border border-slate-700/60 bg-slate-900/70 overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead class="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-800">
+                    <tr>
+                        <th class="px-4 py-3">Company</th>
+                        <th class="px-4 py-3">Bank</th>
+                        <th class="px-4 py-3">Schedule</th>
+                        <th class="px-4 py-3">Latest import</th>
+                        <th class="px-4 py-3"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-if="data.companies.length === 0">
+                        <td colspan="5" class="px-4 py-6 text-center text-slate-400">No company profiles configured.</td>
+                    </tr>
+                    <tr v-for="company in data.companies" :key="company.company" class="border-b border-slate-800/60 align-top">
+                        <td class="px-4 py-3">
+                            <p class="font-semibold text-white">{{ company.company }}</p>
+                            <p class="text-xs text-slate-400">{{ company.displayName }}</p>
+                            <p v-if="!company.enabled" class="mt-1 text-xs text-amber-300">disabled</p>
+                        </td>
+                        <td class="px-4 py-3">
+                            <span :class="fx.statusDot(bankStatus(company.bankModule))" class="mr-1.5"></span>
+                            <span class="text-slate-100">{{ company.bankModule }}</span>
+                            <p class="text-xs text-slate-400">{{ company.bankDisplayName }}</p>
+                        </td>
+                        <td class="px-4 py-3 text-slate-300">
+                            <span v-if="company.schedule.length === 0" class="text-slate-500">not scheduled</span>
+                            <p v-for="entry in company.schedule" :key="entry.environment">{{ entry.environment }} · {{ entry.runAtLocalTime }}</p>
+                        </td>
+                        <td class="px-4 py-3">
+                            <span v-if="company.latestRuns.length === 0" class="text-slate-500">no imports yet</span>
+                            <div v-for="run in company.latestRuns" :key="run.id" class="mb-1.5">
+                                <span :class="fx.statusBadge(run.status)">{{ fx.statusLabel(run.status) }}</span>
+                                <span class="ml-2 text-slate-200">{{ run.environment }}</span>
+                                <span class="ml-2 text-xs text-slate-400">{{ fx.formatDateTime(run.startedAtUtc) }} · {{ run.trigger }}</span>
+                                <p class="text-xs text-slate-400 mt-0.5">
+                                    {{ run.successfulRates }}/{{ run.totalRates }} rates
+                                    <span v-if="run.validFromDates.length"> · valid from {{ run.validFromDates.join(", ") }}</span>
+                                    <span v-if="run.status === 'Failed' || run.status === 'NoData'"> · {{ run.message }}</span>
+                                </p>
+                            </div>
+                        </td>
+                        <td class="px-4 py-3 text-right">
+                            @if (canImport)
+                            {
+                                <a :href="'/import?company=' + encodeURIComponent(company.company)"
+                                   class="inline-block px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold transition">Import</a>
+                            }
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+    </template>
+</div>
 
 @section Scripts {
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script>
         const { createApp } = Vue;
         createApp({
             data() {
-                return {
-                    environments: [],
-                    bankModules: [],
-                    current: { company: "KFT", environment: "TEST", bankModule: "MNB" },
-                    dateImport: { company: "KFT", date: "2026-01-19", environment: "TEST", bankModule: "MNB" },
-                    csvDate: { date: "2026-01-19", currencies: "EUR,USD,CHF" },
-                    result: null
-                };
+                return { data: null, loading: false, error: null, timer: null, fx: window.fxUi };
+            },
+            computed: {
+                banksUp() {
+                    return this.data ? this.data.banks.filter(bank => bank.status === "Up").length : 0;
+                }
             },
             async mounted() {
-                await this.loadImportOptions();
-                this.initDatePickers();
+                await this.load(false);
+                this.timer = setInterval(() => this.load(false), 60000);
+            },
+            beforeUnmount() {
+                clearInterval(this.timer);
             },
             methods: {
-                async loadImportOptions() {
+                async load(refresh) {
+                    this.loading = true;
                     try {
-                        const response = await fetch("/api/import-options");
+                        const response = await fetch(`/api/dashboard${refresh ? "?refresh=true" : ""}`);
+                        const payload = await this.fx.readJson(response);
                         if (!response.ok) {
+                            this.error = this.fx.errorText(payload, response);
                             return;
                         }
-
-                        const payload = await response.json();
-                        const environments = Array.isArray(payload.availableEnvironments) && payload.availableEnvironments.length > 0
-                            ? payload.availableEnvironments
-                            : ["TEST"];
-                        const bankModules = Array.isArray(payload.availableBankModules) && payload.availableBankModules.length > 0
-                            ? payload.availableBankModules
-                            : [{ code: "MNB", displayName: "Magyar Nemzeti Bank" }];
-
-                        this.environments = environments;
-                        this.bankModules = bankModules;
-
-                        const defaultEnvironment = payload.defaultEnvironment || environments[0] || "TEST";
-                        if (!environments.includes(this.current.environment)) {
-                            this.current.environment = defaultEnvironment;
-                        }
-                        if (!environments.includes(this.dateImport.environment)) {
-                            this.dateImport.environment = defaultEnvironment;
-                        }
-
-                        const moduleCodes = bankModules.map(module => module.code);
-                        const defaultBankModule = payload.defaultBankModule || moduleCodes[0] || "MNB";
-                        if (!moduleCodes.includes(this.current.bankModule)) {
-                            this.current.bankModule = defaultBankModule;
-                        }
-                        if (!moduleCodes.includes(this.dateImport.bankModule)) {
-                            this.dateImport.bankModule = defaultBankModule;
-                        }
-                    } catch {
-                        if (this.environments.length === 0) {
-                            this.environments = ["TEST"];
-                        }
-                        if (this.bankModules.length === 0) {
-                            this.bankModules = [{ code: "MNB", displayName: "Magyar Nemzeti Bank" }];
-                        }
-                    }
-                },
-                initDatePickers() {
-                    const elements = document.querySelectorAll("[data-datepicker]");
-                    elements.forEach(element => {
-                        if (element._flatpickr) {
-                            return;
-                        }
-                        flatpickr(element, {
-                            dateFormat: "Y-m-d",
-                            allowInput: true
-                        });
-                    });
-                },
-                normalizeDate(value) {
-                    if (!value) {
-                        return "";
-                    }
-                    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-                        return value;
-                    }
-                    const parsed = new Date(value);
-                    if (Number.isNaN(parsed.getTime())) {
-                        return value;
-                    }
-                    const year = parsed.getFullYear();
-                    const month = `${parsed.getMonth() + 1}`.padStart(2, "0");
-                    const day = `${parsed.getDate()}`.padStart(2, "0");
-                    return `${year}-${month}-${day}`;
-                },
-                formatApiBody(body, response) {
-                    if (!body) {
-                        return "<empty>";
-                    }
-                    const contentType = response.headers.get("content-type") || "";
-                    const looksJson = contentType.includes("application/json") || body.trim().startsWith("{") || body.trim().startsWith("[");
-                    if (!looksJson) {
-                        return body;
-                    }
-                    try {
-                        const parsed = JSON.parse(body);
-                        return JSON.stringify(parsed, null, 2);
-                    } catch {
-                        return body;
-                    }
-                },
-                async runCurrent() {
-                    const url = `/api/CurrencyRatesImport/current?company=${encodeURIComponent(this.current.company)}&environment=${encodeURIComponent(this.current.environment)}&bankModule=${encodeURIComponent(this.current.bankModule)}`;
-                    await this.callApi(url, { method: "POST" }, false);
-                },
-                async runDateImport() {
-                    const date = this.normalizeDate(this.dateImport.date);
-                    const url = `/api/CurrencyRatesImport/date?company=${encodeURIComponent(this.dateImport.company)}&date=${encodeURIComponent(date)}&environment=${encodeURIComponent(this.dateImport.environment)}&bankModule=${encodeURIComponent(this.dateImport.bankModule)}`;
-                    await this.callApi(url, { method: "POST" }, false);
-                },
-                async runCsvCurrent() {
-                    await this.callApi(`/api/FxRate/csv`, { method: "GET" }, true);
-                },
-                async runCsvDate() {
-                    const date = this.normalizeDate(this.csvDate.date);
-                    const params = new URLSearchParams({ date });
-                    if (this.csvDate.currencies) {
-                        params.set("currencies", this.csvDate.currencies);
-                    }
-                    await this.callApi(`/api/FxRate/csv/date?${params.toString()}`, { method: "GET" }, true);
-                },
-                async callApi(url, options, isCsv) {
-                    this.result = {
-                        url,
-                        status: "Pending",
-                        statusText: "",
-                        timestamp: new Date().toLocaleString(),
-                        isCsv,
-                        body: "Waiting for response..."
-                    };
-                    try {
-                        const response = await fetch(url, options);
-                        let body = "<empty>";
-                        if (isCsv) {
-                            const blob = await response.blob();
-                            const filename = this.getFilename(response, url);
-                            this.downloadBlob(blob, filename);
-                            body = await blob.text();
-                        } else {
-                            const raw = await response.text();
-                            body = this.formatApiBody(raw, response);
-                        }
-                        this.result = {
-                            url,
-                            status: response.status,
-                            statusText: response.statusText,
-                            timestamp: new Date().toLocaleString(),
-                            isCsv,
-                            body: body || "<empty>"
-                        };
+                        this.data = payload;
+                        this.error = null;
                     } catch (error) {
-                        this.result = {
-                            url,
-                            status: "Error",
-                            statusText: "",
-                            timestamp: new Date().toLocaleString(),
-                            isCsv,
-                            body: error.toString()
-                        };
+                        this.error = error.toString();
+                    } finally {
+                        this.loading = false;
                     }
                 },
-                getFilename(response, url) {
-                    const disposition = response.headers.get("content-disposition");
-                    if (disposition) {
-                        const parsed = this.parseContentDispositionFilename(disposition);
-                        if (parsed) {
-                            return parsed;
-                        }
-                    }
-                    const fallback = url.includes("csv/date") ? "rates-date.csv" : "rates.csv";
-                    return fallback;
+                companiesForBank(code) {
+                    return this.data.companies.filter(company => company.bankModule === code);
                 },
-                parseContentDispositionFilename(disposition) {
-                    const parts = disposition.split(";").map(part => part.trim());
-                    const filenameStar = parts.find(part => part.toLowerCase().startsWith("filename*="));
-                    if (filenameStar) {
-                        const value = filenameStar.split("=", 2)[1]?.trim() ?? "";
-                        const trimmed = value.replace(/^["']|["']$/g, "");
-                        const match = trimmed.match(/^UTF-8''(.+)$/i);
-                        if (match && match[1]) {
-                            try {
-                                return decodeURIComponent(match[1]);
-                            } catch {
-                                return match[1];
-                            }
-                        }
-                    }
-
-                    const filename = parts.find(part => part.toLowerCase().startsWith("filename=") || part.toLowerCase().startsWith("filename_="));
-                    if (filename) {
-                        const value = filename.split("=", 2)[1]?.trim() ?? "";
-                        return value.replace(/^["']|["']$/g, "");
-                    }
-
-                    return null;
-                },
-                downloadBlob(blob, filename) {
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement("a");
-                    link.href = url;
-                    link.download = filename;
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-                    URL.revokeObjectURL(url);
-                },
-                clearResult() {
-                    this.result = null;
+                bankStatus(code) {
+                    return this.data.banks.find(bank => bank.code === code)?.status || "Unknown";
                 }
             }
         }).mount("#app");

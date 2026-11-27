@@ -1,0 +1,358 @@
+@{
+    ViewData["Title"] = "Manual Import";
+}
+@section Styles {
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" />
+}
+
+<div id="app" v-cloak>
+    <header class="mb-8">
+        <h1 class="text-4xl md:text-5xl font-semibold text-white">Manual Import</h1>
+        <p class="text-slate-300 mt-3 max-w-2xl">
+            The same import for every company: the bank, reference currency and IFS parameters come from the company profile.
+            Preview first, then send the rates to IFS.
+        </p>
+    </header>
+
+    <div v-if="loadError" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">{{ loadError }}</div>
+
+    <section class="grid gap-6 lg:grid-cols-5">
+        <div class="lg:col-span-2 rounded-2xl border border-slate-700/60 bg-slate-900/70 p-6 space-y-5">
+            <div>
+                <label class="text-xs uppercase text-slate-400">Company</label>
+                <select v-model="form.company" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                    <option v-for="profile in enabledProfiles" :key="profile.company" :value="profile.company">
+                        {{ profile.company }}{{ profile.displayName && profile.displayName !== profile.company ? " – " + profile.displayName : "" }}
+                    </option>
+                </select>
+                <p v-if="enabledProfiles.length === 0" class="mt-2 text-xs text-amber-300">
+                    No enabled company profiles. Add one on the <a href="/companies" class="underline">Companies</a> page.
+                </p>
+            </div>
+
+            <div v-if="profile" class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm grid grid-cols-2 gap-y-1.5">
+                <span class="text-slate-400">Bank</span>
+                <span class="text-right text-white font-semibold">{{ profile.bankModule }} <span class="font-normal text-slate-400 text-xs">{{ bankName(profile.bankModule) }}</span></span>
+                <span class="text-slate-400">Reference currency</span>
+                <span class="text-right text-slate-100">{{ refCurrency(profile) }}</span>
+                <span class="text-slate-400">Valid from</span>
+                <span class="text-right text-slate-100">{{ profile.validFromPolicy === "NextBankingDay" ? "next weekday after rate date" : "rate date" }}</span>
+                <span class="text-slate-400">Currency type / table</span>
+                <span class="text-right text-slate-100">{{ profile.currencyType }} / {{ profile.cTableNo || profile.bankModule }}</span>
+            </div>
+
+            <div>
+                <label class="text-xs uppercase text-slate-400">IFS environment</label>
+                <select v-model="form.environment" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                    <option v-for="env in allowedEnvironments" :key="env" :value="env">{{ env }}</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="text-xs uppercase text-slate-400">Rates</label>
+                <div class="mt-1 grid grid-cols-3 rounded-lg border border-slate-700 overflow-hidden text-sm">
+                    <button v-for="mode in modes" :key="mode.value" type="button"
+                            :class="form.mode === mode.value ? 'bg-indigo-500 text-white' : 'bg-slate-950 text-slate-300 hover:bg-slate-800'"
+                            class="py-2 transition" @@click="form.mode = mode.value">{{ mode.label }}</button>
+                </div>
+            </div>
+
+            <div v-show="form.mode === 'Date'">
+                <label class="text-xs uppercase text-slate-400">Date</label>
+                <input ref="dateInput" placeholder="yyyy-mm-dd" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div v-show="form.mode === 'Range'" class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="text-xs uppercase text-slate-400">From</label>
+                    <input ref="fromInput" placeholder="yyyy-mm-dd" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label class="text-xs uppercase text-slate-400">To</label>
+                    <input ref="toInput" placeholder="yyyy-mm-dd" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <p class="col-span-2 text-xs text-slate-400">At most {{ maxRangeDays }} days.</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-2">
+                <button class="py-2.5 rounded-lg border border-sky-500/60 text-sky-100 hover:bg-sky-500/20 font-semibold transition disabled:opacity-40"
+                        :disabled="busy || !canRun" @@click="run(true)">Preview</button>
+                <button class="py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition disabled:opacity-40"
+                        :disabled="busy || !canRun" @@click="run(false)">Import to IFS</button>
+            </div>
+            <p v-if="busy" class="text-xs text-slate-400">Working… (bank + IFS calls can take a few seconds)</p>
+        </div>
+
+        <div class="lg:col-span-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-6">
+            <div v-if="!result" class="h-full flex items-center justify-center text-sm text-slate-400 min-h-[12rem]">
+                Run a preview to see the rates that would be sent to IFS.
+            </div>
+            <div v-else class="space-y-5">
+                <div class="flex flex-wrap items-center gap-3">
+                    <span :class="fx.statusBadge(result.status)">{{ fx.statusLabel(result.status) }}</span>
+                    <span class="text-sm text-slate-200">{{ result.company }} · {{ result.environment }} · {{ result.bankModule }}</span>
+                    <span class="text-xs text-slate-500">{{ result.durationMs }} ms</span>
+                </div>
+                <p class="text-sm text-slate-200 whitespace-pre-line">{{ result.message }}</p>
+
+                <div v-if="!result.dryRun && result.dates.length" class="grid grid-cols-3 gap-3 text-center">
+                    <div class="rounded-xl bg-slate-900 p-3"><p class="text-xs text-slate-400">Total</p><p class="text-xl text-white font-semibold">{{ result.totalRates }}</p></div>
+                    <div class="rounded-xl bg-slate-900 p-3"><p class="text-xs text-slate-400">Imported</p><p class="text-xl text-emerald-300 font-semibold">{{ result.successfulRates }}</p></div>
+                    <div class="rounded-xl bg-slate-900 p-3"><p class="text-xs text-slate-400">Failed</p><p class="text-xl text-rose-300 font-semibold">{{ result.failedRates }}</p></div>
+                </div>
+
+                <div v-for="date in result.dates" :key="date.validFrom" v-show="date.error || date.errors.length || date.messages.length"
+                     class="rounded-xl border border-slate-800 p-3 text-xs space-y-1">
+                    <p class="text-slate-300 font-semibold">IFS response for {{ date.validFrom }}</p>
+                    <p v-if="date.error" class="text-rose-300">{{ date.error }}</p>
+                    <p v-for="err in date.errors" :key="err.currencyCode + err.message" class="text-rose-300">{{ err.currencyCode }}: {{ err.message }}</p>
+                    <p v-for="msg in date.messages" :key="msg" class="text-slate-400">{{ msg }}</p>
+                </div>
+
+                <div v-if="result.missingCurrencies.length" class="text-xs text-amber-200">
+                    No {{ result.bankModule }} rate for company currencies:
+                    <span v-for="code in result.missingCurrencies" :key="code" class="ml-1 inline-block rounded bg-amber-500/15 px-1.5 py-0.5">{{ code }}</span>
+                </div>
+
+                <div v-if="result.rates.length" class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-800">
+                            <tr>
+                                <th class="py-2 pr-3">Currency</th>
+                                <th class="py-2 pr-3">Rate date</th>
+                                <th class="py-2 pr-3">Valid from</th>
+                                <th class="py-2 pr-3 text-right">Bank rate</th>
+                                <th class="py-2 pr-3 text-right">IFS rate</th>
+                                <th class="py-2 text-right">Decimals</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="line in result.rates" :key="line.currency + line.validFrom" class="border-b border-slate-900">
+                                <td class="py-1.5 pr-3 font-semibold text-white">{{ line.currency }}</td>
+                                <td class="py-1.5 pr-3 text-slate-300">{{ line.rateDate }}</td>
+                                <td class="py-1.5 pr-3 text-slate-300">{{ line.validFrom }}</td>
+                                <td class="py-1.5 pr-3 text-right text-slate-300">{{ fx.formatRate(line.bankRate) }} <span class="text-xs text-slate-500">/ {{ line.bankUnit }}</span></td>
+                                <td class="py-1.5 pr-3 text-right text-white">{{ fx.formatRate(line.rate) }} <span class="text-xs text-slate-500">/ {{ line.convFactor }}</span></td>
+                                <td class="py-1.5 text-right text-slate-400">{{ line.round }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p class="mt-2 text-xs text-slate-500">Rates are {{ result.refCurrencyCode }} per the given number of units.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="mt-10">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold text-white">Recent imports <span class="text-sm font-normal text-slate-400" v-if="form.company">· {{ form.company }}</span></h2>
+            <button class="text-xs uppercase tracking-wide text-slate-400 hover:text-slate-200" @@click="loadHistory">Reload</button>
+        </div>
+        <div class="rounded-2xl border border-slate-700/60 bg-slate-900/70 overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead class="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-800">
+                    <tr>
+                        <th class="px-4 py-3">Started</th>
+                        <th class="px-4 py-3">Env</th>
+                        <th class="px-4 py-3">Mode</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3">Rates</th>
+                        <th class="px-4 py-3">By</th>
+                        <th class="px-4 py-3">Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-if="history.length === 0"><td colspan="7" class="px-4 py-6 text-center text-slate-400">No imports recorded yet.</td></tr>
+                    <tr v-for="run in history" :key="run.id" class="border-b border-slate-800/60 align-top">
+                        <td class="px-4 py-2 text-slate-300 whitespace-nowrap">{{ fx.formatDateTime(run.startedAtUtc) }}</td>
+                        <td class="px-4 py-2 text-slate-200">{{ run.environment }}</td>
+                        <td class="px-4 py-2 text-slate-300">{{ describeMode(run) }}</td>
+                        <td class="px-4 py-2"><span :class="fx.statusBadge(run.status)">{{ fx.statusLabel(run.status) }}</span></td>
+                        <td class="px-4 py-2 text-slate-300">{{ run.successfulRates }}/{{ run.totalRates }}</td>
+                        <td class="px-4 py-2 text-slate-400">{{ run.user || run.trigger }}</td>
+                        <td class="px-4 py-2 text-xs text-slate-400 max-w-xs">{{ run.message }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+@section Scripts {
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script>
+        const { createApp } = Vue;
+        const today = () => {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        };
+
+        createApp({
+            data() {
+                return {
+                    fx: window.fxUi,
+                    profiles: [],
+                    banks: [],
+                    environments: [],
+                    defaultEnvironment: "TEST",
+                    maxRangeDays: 31,
+                    modes: [
+                        { value: "Current", label: "Latest" },
+                        { value: "Date", label: "One day" },
+                        { value: "Range", label: "Date range" }
+                    ],
+                    form: { company: "", environment: "", mode: "Current", date: today(), from: today(), to: today() },
+                    result: null,
+                    history: [],
+                    busy: false,
+                    loadError: null
+                };
+            },
+            computed: {
+                enabledProfiles() {
+                    return this.profiles.filter(profile => profile.enabled);
+                },
+                profile() {
+                    return this.profiles.find(profile => profile.company === this.form.company) || null;
+                },
+                allowedEnvironments() {
+                    if (!this.profile || !this.profile.environments || this.profile.environments.length === 0) {
+                        return this.environments;
+                    }
+                    return this.environments.filter(env => this.profile.environments.some(allowed => allowed.toUpperCase() === env.toUpperCase()));
+                },
+                canRun() {
+                    if (!this.profile || !this.form.environment) return false;
+                    if (this.form.mode === "Date") return !!this.form.date;
+                    if (this.form.mode === "Range") return !!this.form.from && !!this.form.to;
+                    return true;
+                }
+            },
+            watch: {
+                "form.company"() {
+                    this.result = null;
+                    if (!this.allowedEnvironments.includes(this.form.environment)) {
+                        this.form.environment = this.allowedEnvironments.includes(this.defaultEnvironment)
+                            ? this.defaultEnvironment
+                            : (this.allowedEnvironments[0] || "");
+                    }
+                    this.loadHistory();
+                }
+            },
+            async mounted() {
+                this.initPickers();
+                await this.loadOptions();
+            },
+            methods: {
+                initPickers() {
+                    const options = (key) => ({
+                        dateFormat: "Y-m-d",
+                        allowInput: true,
+                        maxDate: "today",
+                        defaultDate: this.form[key],
+                        onChange: (_, value) => { this.form[key] = value; }
+                    });
+                    flatpickr(this.$refs.dateInput, options("date"));
+                    flatpickr(this.$refs.fromInput, options("from"));
+                    flatpickr(this.$refs.toInput, options("to"));
+                },
+                async loadOptions() {
+                    try {
+                        const response = await fetch("/api/import-options");
+                        const payload = await this.fx.readJson(response);
+                        if (!response.ok) {
+                            this.loadError = this.fx.errorText(payload, response);
+                            return;
+                        }
+                        this.profiles = payload.companyProfiles || [];
+                        this.banks = payload.availableBankModules || [];
+                        this.environments = payload.availableEnvironments || [];
+                        this.defaultEnvironment = payload.defaultEnvironment || this.environments[0] || "TEST";
+                        this.maxRangeDays = payload.maxRangeDays || 31;
+
+                        const requested = new URLSearchParams(window.location.search).get("company");
+                        const initial = this.enabledProfiles.find(profile => profile.company === (requested || "").toUpperCase())
+                            || this.enabledProfiles[0];
+                        this.form.company = initial ? initial.company : "";
+                    } catch (error) {
+                        this.loadError = error.toString();
+                    }
+                },
+                bankName(code) {
+                    return this.banks.find(bank => bank.code === code)?.displayName || "";
+                },
+                refCurrency(profile) {
+                    return profile.refCurrencyCode || this.banks.find(bank => bank.code === profile.bankModule)?.defaultRefCurrencyCode || "–";
+                },
+                describeMode(run) {
+                    if (run.mode === "Current") return "Latest";
+                    if (run.mode === "Date" || run.from === run.to) return run.from;
+                    return `${run.from} – ${run.to}`;
+                },
+                confirmImport() {
+                    const period = this.form.mode === "Current" ? "the latest rates"
+                        : this.form.mode === "Date" ? `rates of ${this.form.date}`
+                        : `rates ${this.form.from} – ${this.form.to}`;
+                    const text = `Import ${period} from ${this.profile.bankModule} into IFS ${this.form.environment} for ${this.form.company}?`;
+                    if (this.form.environment.toUpperCase() === "PROD") {
+                        const typed = window.prompt(`${text}\n\nThis is PRODUCTION. Type the company code (${this.form.company}) to confirm.`);
+                        return typed !== null && typed.trim().toUpperCase() === this.form.company.toUpperCase();
+                    }
+                    return window.confirm(text);
+                },
+                async run(dryRun) {
+                    if (!dryRun && !this.confirmImport()) {
+                        return;
+                    }
+                    const body = {
+                        environment: this.form.environment,
+                        company: this.form.company,
+                        mode: this.form.mode,
+                        from: this.form.mode === "Current" ? null : (this.form.mode === "Date" ? this.form.date : this.form.from),
+                        to: this.form.mode === "Range" ? this.form.to : null,
+                        dryRun
+                    };
+                    this.busy = true;
+                    try {
+                        const response = await fetch("/api/imports", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(body)
+                        });
+                        const payload = await this.fx.readJson(response);
+                        if (payload && payload.status) {
+                            this.result = payload;
+                        } else {
+                            this.result = {
+                                status: "Failed", message: this.fx.errorText(payload, response), company: body.company,
+                                environment: body.environment, bankModule: this.profile?.bankModule || "", durationMs: 0,
+                                dryRun, dates: [], rates: [], missingCurrencies: []
+                            };
+                        }
+                        if (!dryRun) {
+                            await this.loadHistory();
+                        }
+                    } catch (error) {
+                        this.result = {
+                            status: "Failed", message: error.toString(), company: body.company, environment: body.environment,
+                            bankModule: "", durationMs: 0, dryRun, dates: [], rates: [], missingCurrencies: []
+                        };
+                    } finally {
+                        this.busy = false;
+                    }
+                },
+                async loadHistory() {
+                    try {
+                        const query = this.form.company ? `?company=${encodeURIComponent(this.form.company)}&take=20` : "?take=20";
+                        const response = await fetch(`/api/imports/history${query}`);
+                        if (response.ok) {
+                            this.history = await response.json();
+                        }
+                    } catch {
+                        this.history = [];
+                    }
+                }
+            }
+        }).mount("#app");
+    </script>
+}

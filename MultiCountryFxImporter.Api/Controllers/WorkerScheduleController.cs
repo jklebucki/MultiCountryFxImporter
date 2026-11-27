@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
-using MultiCountryFxImporter.Api.Services;
 using MultiCountryFxImporter.Core.Models;
 
 namespace MultiCountryFxImporter.Api.Controllers;
@@ -13,115 +12,82 @@ namespace MultiCountryFxImporter.Api.Controllers;
 [Authorize(Roles = "Admin,PowerAdmin")]
 public class WorkerScheduleController : ControllerBase
 {
-    private readonly WorkerScheduleStore _store;
+    private readonly IImportConfigStore _configStore;
     private readonly CurrencyRatesApiOptions _apiOptions;
-    private readonly ICurrencyImporterResolver _importerResolver;
 
-    public WorkerScheduleController(
-        WorkerScheduleStore store,
-        IOptions<CurrencyRatesApiOptions> apiOptions,
-        ICurrencyImporterResolver importerResolver)
+    public WorkerScheduleController(IImportConfigStore configStore, IOptions<CurrencyRatesApiOptions> apiOptions)
     {
-        _store = store;
+        _configStore = configStore;
         _apiOptions = apiOptions.Value;
-        _importerResolver = importerResolver;
     }
 
     [HttpGet]
     public async Task<ActionResult<WorkerScheduleFile>> Get(CancellationToken cancellationToken)
-    {
-        var data = await _store.ReadAsync(cancellationToken);
-        foreach (var entry in data.WorkerSchedule?.Environments ?? new List<WorkerScheduleEntry>())
-        {
-            if (string.IsNullOrWhiteSpace(entry.BankModule))
-            {
-                entry.BankModule = _importerResolver.DefaultModuleCode;
-            }
-            else
-            {
-                entry.BankModule = entry.BankModule.Trim().ToUpperInvariant();
-            }
-        }
+        => Ok(await _configStore.ReadAsync(cancellationToken));
 
-        return Ok(data);
-    }
-
+    /// <summary>
+    /// Saves the schedule only (<c>workerSchedule</c>); company profiles are managed via <c>/api/company-profiles</c>.
+    /// </summary>
     [HttpPut]
     public async Task<IActionResult> Put([FromBody] WorkerScheduleFile scheduleFile, CancellationToken cancellationToken)
     {
-        var errors = Validate(scheduleFile);
+        var schedule = scheduleFile.WorkerSchedule ?? new WorkerScheduleOptions();
+        var current = await _configStore.ReadAsync(cancellationToken);
+        var errors = Validate(schedule, current.CompanyProfiles);
         if (errors.Count > 0)
         {
             return BadRequest(new { errors });
         }
 
-        await _store.WriteAsync(scheduleFile, cancellationToken);
-        return Ok(scheduleFile);
+        return Ok(await _configStore.SaveScheduleAsync(schedule, cancellationToken));
     }
 
-    private List<string> Validate(WorkerScheduleFile scheduleFile)
+    private List<string> Validate(WorkerScheduleOptions schedule, IReadOnlyList<CompanyImportProfile> profiles)
     {
         var errors = new List<string>();
-        var entries = scheduleFile.WorkerSchedule?.Environments ?? new List<WorkerScheduleEntry>();
         var seenEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var supportedBankModules = _importerResolver.GetAvailableModules()
-            .Select(module => module.Code)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var entry in entries)
+        foreach (var entry in schedule.Environments ?? new List<WorkerScheduleEntry>())
         {
-            if (string.IsNullOrWhiteSpace(entry.Environment))
+            var environment = _apiOptions.FindEnvironment(entry.Environment);
+            if (environment is null)
             {
-                errors.Add("Environment is required.");
+                errors.Add($"Environment '{entry.Environment}' is not configured.");
                 continue;
             }
 
-            if (_apiOptions.AvailableEnvironments.Length > 0 &&
-                !_apiOptions.AvailableEnvironments.Any(env => string.Equals(env, entry.Environment, StringComparison.OrdinalIgnoreCase)))
+            entry.Environment = environment;
+            var company = entry.Company?.Trim().ToUpperInvariant() ?? string.Empty;
+            if (company.Length == 0)
             {
-                errors.Add($"Environment '{entry.Environment}' is not supported.");
+                errors.Add($"Company is required for environment '{environment}'.");
+                continue;
             }
 
-            if (string.IsNullOrWhiteSpace(entry.Company))
+            entry.Company = company;
+            var profile = profiles.FirstOrDefault(item => string.Equals(item.Company, company, StringComparison.OrdinalIgnoreCase));
+            if (profile is null)
             {
-                errors.Add($"Company is required for environment '{entry.Environment}'.");
+                errors.Add($"Company '{company}' has no import profile; assign a bank on the Companies page first.");
+            }
+            else if (!profile.Enabled)
+            {
+                errors.Add($"Company '{company}' is disabled.");
+            }
+            else if (profile.Environments.Count > 0 &&
+                     !profile.Environments.Any(env => string.Equals(env, environment, StringComparison.OrdinalIgnoreCase)))
+            {
+                errors.Add($"Company '{company}' is not enabled for environment '{environment}'.");
             }
 
             if (!TimeOnly.TryParse(entry.RunAtLocalTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             {
-                errors.Add($"RunAtLocalTime '{entry.RunAtLocalTime}' is invalid for environment '{entry.Environment}'.");
+                errors.Add($"RunAtLocalTime '{entry.RunAtLocalTime}' is invalid for {environment}/{company}.");
             }
 
-            if (string.IsNullOrWhiteSpace(entry.BankModule))
+            if (!seenEntries.Add($"{environment}|{company}"))
             {
-                entry.BankModule = _importerResolver.DefaultModuleCode;
-            }
-            else
-            {
-                entry.BankModule = entry.BankModule.Trim().ToUpperInvariant();
-            }
-
-            if (supportedBankModules.Count > 0 && !supportedBankModules.Contains(entry.BankModule))
-            {
-                errors.Add($"Bank module '{entry.BankModule}' is not supported for environment '{entry.Environment}'.");
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(entry.Company))
-            {
-                continue;
-            }
-
-            var duplicateKey = string.Join(
-                "|",
-                entry.Environment.Trim().ToUpperInvariant(),
-                entry.Company.Trim().ToUpperInvariant(),
-                entry.BankModule.Trim().ToUpperInvariant());
-
-            if (!seenEntries.Add(duplicateKey))
-            {
-                errors.Add(
-                    $"Environment '{entry.Environment}', company '{entry.Company}', bank module '{entry.BankModule}' is duplicated.");
+                errors.Add($"Environment '{environment}' and company '{company}' are scheduled more than once.");
             }
         }
 
