@@ -1,0 +1,51 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/MultiCountryFxImporter.Api/bin/Debug/net8.0/MultiCountryFxImporter.Api.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/MultiCountryFxImporter.Api",
+      "stopAtEntry": false,
+      "console": "integratedTerminal",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5153"
+      },
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?://\\S+)",
+        "uriFormat": "%s/swagger"
+      }
+    },
+    {
+      "name": "Worker (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/MultiCountryFxImporter.Worker/bin/Debug/net8.0/MultiCountryFxImporter.Worker.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/MultiCountryFxImporter.Worker",
+      "stopAtEntry": false,
+      "console": "integratedTerminal",
+      "env": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    },
+    {
+      "name": "Attach to process",
+      "type": "coreclr",
+      "request": "attach"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "API + Worker (Debug)",
+      "configurations": ["API (Debug)", "Worker (Debug)"],
+      "stopAll": true
+    }
+  ]
+}
