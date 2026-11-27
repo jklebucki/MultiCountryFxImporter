@@ -78,6 +78,8 @@ Run on the server from the repository checkout: `sudo ./build_all.sh`. The scrip
 
 `appsettings*.json` always come from the repository. `sudo ./build_all.sh --rollback` restores `.publish-previous/`
 (build and data as they were before the deployment); `--skip-pull` publishes the current checkout.
+nForgotten password without a working e-mail reset: `sudo -u www-data python3 scripts/auth-password.py check|reset <login>`
+on the server checks the typed password against `auth.db` or sets a new one (hidden prompt, backup of `auth.db` first).
 
 ## IFS Environments
 
