@@ -20,7 +20,7 @@ public class WorkerScheduleController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<WorkerScheduleFile>> Get(CancellationToken cancellationToken)
-        => Ok(await _configStore.ReadAsync(cancellationToken));
+        => Ok((await _configStore.ReadAsync(cancellationToken)).WithoutSecrets());
 
     /// <summary>
     /// Saves the schedule only (<c>workerSchedule</c>); company profiles are managed via <c>/api/company-profiles</c>.
@@ -36,7 +36,7 @@ public class WorkerScheduleController : ControllerBase
             return BadRequest(new { errors });
         }
 
-        return Ok(await _configStore.SaveScheduleAsync(schedule, cancellationToken));
+        return Ok((await _configStore.SaveScheduleAsync(schedule, cancellationToken)).WithoutSecrets());
     }
 
     private static List<string> Validate(WorkerScheduleOptions schedule, WorkerScheduleFile current)

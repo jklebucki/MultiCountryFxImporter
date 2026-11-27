@@ -49,7 +49,10 @@ var importHistoryDbPath = Path.Combine(scheduleDirectory, "import-history.db");
 builder.Services.AddMemoryCache();
 var legacyApiOptions = builder.Configuration.GetSection("CurrencyRatesApi").Get<CurrencyRatesApiOptions>() ?? new CurrencyRatesApiOptions();
 var environmentSeed = ImportConfigStore.SeedFromSettings(legacyApiOptions.AvailableEnvironments, legacyApiOptions.DefaultIfsEnvironment);
-builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(scheduleFullPath, environmentSeed));
+builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(scheduleFullPath, environmentSeed, legacyApiOptions.BaseUrl));
+// Key ring for the IFS environment secrets, shared with the Worker (keep it when redeploying).
+builder.Services.AddSingleton<ISecretProtector>(_ => new DataProtectionSecretProtector(Path.Combine(scheduleDirectory, "keys")));
+builder.Services.AddSingleton<IfsAccessTokenCache>();
 builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(importHistoryDbPath));
 builder.Services.AddSingleton<BankStatusService>();
 

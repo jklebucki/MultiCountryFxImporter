@@ -41,6 +41,11 @@ AUTH_DB_PUBLISH_FILE="${PUBLISH_DIR}/auth.db"
 AUTH_DB_BACKUP="${CONFIG_BACKUP_DIR}/auth.db"
 AUTH_DB_WAL_BACKUP="${CONFIG_BACKUP_DIR}/auth.db-wal"
 AUTH_DB_SHM_BACKUP="${CONFIG_BACKUP_DIR}/auth.db-shm"
+# Import history (SQLite) and the key ring that encrypts IFS environment secrets live next to worker-schedule.json.
+# Losing the key ring makes the stored secrets unreadable, so both are kept across deployments.
+IMPORT_HISTORY_DB_PUBLISH_FILE="${PUBLISH_DIR}/import-history.db"
+KEYS_PUBLISH_DIR="${PUBLISH_DIR}/keys"
+KEYS_BACKUP_DIR="${CONFIG_BACKUP_DIR}/keys"
 WORKER_CONFIG_FILES=(
   "appsettings.json"
   "appsettings.Production.json"
@@ -143,6 +148,43 @@ restore_auth_db() {
   fi
 }
 
+backup_import_history_db() {
+  local suffix
+  for suffix in "" "-wal" "-shm"; do
+    if [[ -f "${IMPORT_HISTORY_DB_PUBLISH_FILE}${suffix}" ]]; then
+      mkdir -p "${CONFIG_BACKUP_DIR}"
+      cp -a "${IMPORT_HISTORY_DB_PUBLISH_FILE}${suffix}" "${CONFIG_BACKUP_DIR}/import-history.db${suffix}"
+    fi
+  done
+}
+
+restore_import_history_db() {
+  local suffix
+  for suffix in "" "-wal" "-shm"; do
+    if [[ -f "${CONFIG_BACKUP_DIR}/import-history.db${suffix}" ]]; then
+      mkdir -p "${PUBLISH_DIR}"
+      cp -a "${CONFIG_BACKUP_DIR}/import-history.db${suffix}" "${IMPORT_HISTORY_DB_PUBLISH_FILE}${suffix}"
+    fi
+  done
+}
+
+backup_secret_keys() {
+  if [[ ! -d "${KEYS_PUBLISH_DIR}" ]]; then
+    return
+  fi
+  mkdir -p "${KEYS_BACKUP_DIR}"
+  cp -a "${KEYS_PUBLISH_DIR}/." "${KEYS_BACKUP_DIR}/"
+}
+
+restore_secret_keys() {
+  if [[ ! -d "${KEYS_BACKUP_DIR}" ]]; then
+    return
+  fi
+  mkdir -p "${KEYS_PUBLISH_DIR}"
+  cp -a "${KEYS_BACKUP_DIR}/." "${KEYS_PUBLISH_DIR}/"
+  chmod 700 "${KEYS_PUBLISH_DIR}"
+}
+
 backup_worker_logs() {
   if [[ ! -d "${WORKER_LOGS_DIR}" ]]; then
     return
@@ -169,6 +211,10 @@ echo "Backing up worker run state..."
 backup_worker_run_state
 echo "Backing up auth database..."
 backup_auth_db
+echo "Backing up import history database..."
+backup_import_history_db
+echo "Backing up secret key ring..."
+backup_secret_keys
 
 echo "Pulling latest changes..."
 git -C "${ROOT_DIR}" pull
@@ -191,6 +237,10 @@ echo "Restoring worker run state..."
 restore_worker_run_state
 echo "Restoring auth database..."
 restore_auth_db
+echo "Restoring import history database..."
+restore_import_history_db
+echo "Restoring secret key ring..."
+restore_secret_keys
 echo "Restoring worker configuration..."
 restore_worker_config
 echo "Restoring worker logs..."

@@ -55,13 +55,25 @@ They use in-memory fakes only (no network, no IFS). The test project rolls forwa
 
 ## IFS Environments
 
-IFS environments are managed in the application (**IFS Environments** page, `GET|PUT /api/ifs-environments`) and stored in
-`worker-schedule.json` under `ifsEnvironments`: `code` (environment name of the CurrencyRates API), `displayName`,
-`description`, `isProduction` (manual import needs a typed confirmation), `isDefault`, `enabled`.
-Imports into unknown or disabled environments are rejected; an environment used by the worker schedule cannot be
-disabled or removed. On first start the API imports `CurrencyRatesApi:AvailableEnvironments` / `DefaultIfsEnvironment`
-from appsettings into the file (previous file kept as `.bak`); after that the appsettings values are ignored.
-`CurrencyRatesApi:BaseUrl` stays in appsettings.
+IFS environments and their connection to the CurrencyRates API (AJKCloudBridge) are configured in the application
+(**IFS Environments** page, `GET|PUT /api/ifs-environments`, Admin/PowerAdmin) and stored in `worker-schedule.json`
+under `ifsEnvironments`:
+
+* `code`, `displayName`, `description`, `isProduction` (manual import needs a typed confirmation), `isDefault`, `enabled`
+* `connection.baseUrl`, `connection.remoteEnvironment` (environment name in the API, defaults to the code), `connection.timeoutSeconds`
+* `connection.authType`: `None`, `ApiKey` (header, default `X-Api-Key`), `Basic` (username + password), `Bearer`,
+  `OAuth2ClientCredentials` (token URL, client ID, scope; tokens are cached and refreshed on 401)
+* the secret (API key / password / token / client secret) is encrypted with ASP.NET Core Data Protection
+  (`connection.protectedSecret`). The key ring lives in `keys/` next to `worker-schedule.json` and is shared by the API and the Worker.
+  Secrets are write-only: the API never returns them (only `hasSecret`) and never logs them.
+* **Test connection** reads the currency list of a company enabled for the environment, using the saved settings.
+
+Rules: imports into unknown or disabled environments are rejected; an environment used by the worker schedule cannot be
+disabled or removed. On first start the API imports `CurrencyRatesApi:AvailableEnvironments`, `DefaultIfsEnvironment`
+and `BaseUrl` from appsettings into the file (previous file kept as `.bak`); after that they are only a fallback.
+
+> Keep `keys/` when redeploying (`build_all.sh` backs it up and restores it) and readable only by the service account.
+> Without it the stored secrets cannot be decrypted and must be entered again. On Linux the key files are not encrypted at rest.
 
 ## Company Import Profiles
 

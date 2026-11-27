@@ -23,13 +23,16 @@ public sealed class ImportConfigStore : IImportConfigStore
 
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly IReadOnlyList<IfsEnvironmentDefinition> _environmentSeed;
+    private readonly string? _defaultBaseUrl;
 
     /// <param name="path">Path of worker-schedule.json.</param>
     /// <param name="environmentSeed">IFS environments used when the file has none yet (legacy appsettings values).</param>
-    public ImportConfigStore(string path, IEnumerable<IfsEnvironmentDefinition>? environmentSeed = null)
+    /// <param name="defaultBaseUrl">CurrencyRates API URL given to environments without one (legacy CurrencyRatesApi:BaseUrl).</param>
+    public ImportConfigStore(string path, IEnumerable<IfsEnvironmentDefinition>? environmentSeed = null, string? defaultBaseUrl = null)
     {
         FilePath = Path.GetFullPath(path);
         _environmentSeed = environmentSeed?.ToList() ?? new List<IfsEnvironmentDefinition>();
+        _defaultBaseUrl = string.IsNullOrWhiteSpace(defaultBaseUrl) ? null : defaultBaseUrl.Trim();
     }
 
     /// <summary>Builds the environment seed from the legacy appsettings values.</summary>
@@ -63,7 +66,7 @@ public sealed class ImportConfigStore : IImportConfigStore
     public async Task<WorkerScheduleFile> ReadAsync(CancellationToken cancellationToken)
     {
         var file = await ReadRawAsync(cancellationToken);
-        Normalize(file, _environmentSeed);
+        Normalize(file, _environmentSeed, _defaultBaseUrl);
         return file;
     }
 
@@ -76,7 +79,7 @@ public sealed class ImportConfigStore : IImportConfigStore
         {
             var file = await ReadAsync(cancellationToken);
             file.IfsEnvironments = environments.ToList();
-            Normalize(file, _environmentSeed);
+            Normalize(file, _environmentSeed, _defaultBaseUrl);
             await WriteAsync(file, cancellationToken);
             return file;
         }
@@ -115,7 +118,7 @@ public sealed class ImportConfigStore : IImportConfigStore
         {
             var file = await ReadAsync(cancellationToken);
             file.CompanyProfiles = profiles.ToList();
-            Normalize(file, _environmentSeed);
+            Normalize(file, _environmentSeed, _defaultBaseUrl);
             await WriteAsync(file, cancellationToken);
             return file;
         }
@@ -134,7 +137,7 @@ public sealed class ImportConfigStore : IImportConfigStore
         {
             var file = await ReadAsync(cancellationToken);
             file.WorkerSchedule = schedule;
-            Normalize(file, _environmentSeed);
+            Normalize(file, _environmentSeed, _defaultBaseUrl);
             await WriteAsync(file, cancellationToken);
             return file;
         }
@@ -193,7 +196,10 @@ public sealed class ImportConfigStore : IImportConfigStore
         File.Move(tempPath, FilePath, true);
     }
 
-    internal static void Normalize(WorkerScheduleFile file, IReadOnlyList<IfsEnvironmentDefinition>? environmentSeed = null)
+    internal static void Normalize(
+        WorkerScheduleFile file,
+        IReadOnlyList<IfsEnvironmentDefinition>? environmentSeed = null,
+        string? defaultBaseUrl = null)
     {
         file.IfsEnvironments ??= new List<IfsEnvironmentDefinition>();
         file.CompanyProfiles ??= new List<CompanyImportProfile>();
@@ -210,13 +216,23 @@ public sealed class ImportConfigStore : IImportConfigStore
                     Description = env.Description,
                     IsProduction = env.IsProduction,
                     IsDefault = env.IsDefault,
-                    Enabled = env.Enabled
+                    Enabled = env.Enabled,
+                    Connection = env.Connection ?? new IfsConnectionSettings()
                 })
                 .ToList();
             file.EnvironmentsMigratedFromSettings = true;
         }
 
         NormalizeEnvironments(file.IfsEnvironments);
+
+        if (defaultBaseUrl is not null)
+        {
+            foreach (var env in file.IfsEnvironments.Where(env => string.IsNullOrWhiteSpace(env.Connection.BaseUrl)))
+            {
+                env.Connection.BaseUrl = defaultBaseUrl;
+                file.EnvironmentsMigratedFromSettings = true;
+            }
+        }
 
         foreach (var entry in file.WorkerSchedule.Environments)
         {
@@ -259,6 +275,17 @@ public sealed class ImportConfigStore : IImportConfigStore
             env.Code = (env.Code ?? string.Empty).Trim().ToUpperInvariant();
             env.DisplayName = string.IsNullOrWhiteSpace(env.DisplayName) ? env.Code : env.DisplayName.Trim();
             env.Description = NullIfEmpty(env.Description);
+
+            var connection = env.Connection ??= new IfsConnectionSettings();
+            connection.BaseUrl = NullIfEmpty(connection.BaseUrl);
+            connection.RemoteEnvironment = NullIfEmpty(connection.RemoteEnvironment);
+            connection.TimeoutSeconds = connection.TimeoutSeconds <= 0 ? 60 : Math.Clamp(connection.TimeoutSeconds, 5, 600);
+            connection.ApiKeyHeader = NullIfEmpty(connection.ApiKeyHeader);
+            connection.Username = NullIfEmpty(connection.Username);
+            connection.TokenUrl = NullIfEmpty(connection.TokenUrl);
+            connection.ClientId = NullIfEmpty(connection.ClientId);
+            connection.Scope = NullIfEmpty(connection.Scope);
+            connection.ProtectedSecret = NullIfEmpty(connection.ProtectedSecret);
         }
 
         // Exactly one enabled default environment.

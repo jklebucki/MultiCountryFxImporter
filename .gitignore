@@ -720,6 +720,8 @@ rates_*.csv
 auth.db*
 # Ignore import history database
 import-history.db*
+# Ignore the Data Protection key ring that encrypts IFS environment secrets
+keys/
 # Ignore schedule backups written on save
 worker-schedule.json.bak
 # Ignore worker state file

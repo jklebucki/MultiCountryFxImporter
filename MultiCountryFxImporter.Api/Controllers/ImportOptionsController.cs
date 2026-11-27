@@ -39,7 +39,7 @@ public class ImportOptionsController : ControllerBase
         return Ok(new ImportOptionsResponse(
             config.GetDefaultEnvironment()?.Code ?? string.Empty,
             environments.Select(env => env.Code).ToList(),
-            environments,
+            environments.Select(env => new ImportEnvironmentOption(env.Code, env.DisplayName, env.IsProduction, env.IsDefault)).ToList(),
             defaultBankModule,
             modules,
             config.CompanyProfiles,
@@ -51,11 +51,14 @@ public class ImportOptionsController : ControllerBase
 public sealed record ImportOptionsResponse(
     string DefaultEnvironment,
     IReadOnlyList<string> AvailableEnvironments,
-    IReadOnlyList<IfsEnvironmentDefinition> IfsEnvironments,
+    IReadOnlyList<ImportEnvironmentOption> IfsEnvironments,
     string DefaultBankModule,
     IReadOnlyList<ImportBankModuleOption> AvailableBankModules,
     IReadOnlyList<CompanyImportProfile> CompanyProfiles,
     IReadOnlyList<string> ValidFromPolicies,
     int MaxRangeDays);
+
+/// <summary>Environment info for the import UI (no connection details or secrets).</summary>
+public sealed record ImportEnvironmentOption(string Code, string DisplayName, bool IsProduction, bool IsDefault);
 
 public sealed record ImportBankModuleOption(string Code, string DisplayName, string DefaultRefCurrencyCode);

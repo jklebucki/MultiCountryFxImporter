@@ -56,6 +56,9 @@ builder.Services.AddHttpClient<BnrImporter>(client =>
 });
 
 builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(schedulePath));
+// Key ring for the IFS environment secrets, shared with the API (keep it when redeploying).
+builder.Services.AddSingleton<ISecretProtector>(_ => new DataProtectionSecretProtector(Path.Combine(scheduleDirectory, "keys")));
+builder.Services.AddSingleton<IfsAccessTokenCache>();
 builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(Path.Combine(scheduleDirectory, "import-history.db")));
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddSingleton<WorkerRunStateStore>();

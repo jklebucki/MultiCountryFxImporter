@@ -7,9 +7,9 @@
         <div>
             <h1 class="text-4xl md:text-5xl font-semibold text-white">IFS Environments</h1>
             <p class="text-slate-300 mt-3 max-w-2xl">
-                Environments the importer can write to. The code is the environment name of the CurrencyRates API
-                (<code class="text-slate-200">/api/CurrencyRates/…/{code}</code>). Changes apply to manual imports, the worker
-                and the dashboard without a restart.
+                Environments the importer can write to and how to reach the CurrencyRates API for each of them.
+                Changes apply to manual imports, the worker and the dashboard without a restart.
+                Secrets are encrypted on the server and can only be replaced, never read back.
             </p>
         </div>
         <button class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold transition" @@click="addEnvironment">
@@ -18,8 +18,8 @@
     </header>
 
     <div v-if="migrated" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
-        These environments were imported from the application settings (<code>CurrencyRatesApi:AvailableEnvironments</code>).
-        Click <strong>Save</strong> to store them in the import configuration.
+        Some values were imported from the application settings (<code>CurrencyRatesApi</code> section). Review them and click
+        <strong>Save</strong> to store them in the import configuration.
     </div>
     <div v-if="errors.length" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">
         <p class="font-semibold mb-1">Not saved:</p>
@@ -29,67 +29,142 @@
         Saved {{ savedAt }}.
     </div>
 
-    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/70 overflow-x-auto">
-        <table class="min-w-full text-sm">
-            <thead class="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-800">
-                <tr>
-                    <th class="px-4 py-3">Code</th>
-                    <th class="px-4 py-3">Name</th>
-                    <th class="px-4 py-3">Description</th>
-                    <th class="px-4 py-3 text-center">Production</th>
-                    <th class="px-4 py-3 text-center">Default</th>
-                    <th class="px-4 py-3 text-center">Enabled</th>
-                    <th class="px-4 py-3">Used by</th>
-                    <th class="px-4 py-3"></th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr v-if="!loading && environments.length === 0">
-                    <td colspan="8" class="px-4 py-6 text-center text-slate-400">No environments configured.</td>
-                </tr>
-                <tr v-for="(env, index) in environments" :key="env.key" class="border-b border-slate-800/60 align-top"
-                    :class="env.enabled ? '' : 'opacity-60'">
-                    <td class="px-4 py-3">
-                        <input v-model="env.code" @@input="env.code = env.code.toUpperCase()" maxlength="30"
-                               :readonly="env.persisted" :title="env.persisted ? 'Codes of saved environments cannot be changed' : ''"
-                               class="w-28 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-semibold read-only:opacity-70" />
-                    </td>
-                    <td class="px-4 py-3">
-                        <input v-model="env.displayName" :placeholder="env.code"
-                               class="w-40 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </td>
-                    <td class="px-4 py-3">
-                        <input v-model="env.description" placeholder="optional"
-                               class="w-full min-w-[12rem] bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </td>
-                    <td class="px-4 py-3 text-center">
-                        <input type="checkbox" class="accent-rose-500 h-4 w-4" v-model="env.isProduction" />
-                    </td>
-                    <td class="px-4 py-3 text-center">
-                        <input type="radio" name="defaultEnvironment" class="accent-indigo-500 h-4 w-4"
-                               :checked="env.isDefault" :disabled="!env.enabled" @@change="setDefault(env)" />
-                    </td>
-                    <td class="px-4 py-3 text-center">
-                        <input type="checkbox" class="accent-emerald-500 h-4 w-4" v-model="env.enabled" @@change="onEnabledChange(env)" />
-                    </td>
-                    <td class="px-4 py-3 text-xs text-slate-400">
-                        <template v-if="usageOf(env).schedule.length || usageOf(env).companies.length">
-                            <p v-if="usageOf(env).schedule.length">Schedule: {{ usageOf(env).schedule.join(", ") }}</p>
-                            <p v-if="usageOf(env).companies.length">Companies: {{ usageOf(env).companies.join(", ") }}</p>
-                        </template>
-                        <span v-else>–</span>
-                    </td>
-                    <td class="px-4 py-3 text-right">
-                        <button class="px-3 py-1.5 rounded-lg border border-rose-500/60 text-rose-100 text-xs hover:bg-rose-500/20 transition"
-                                @@click="removeEnvironment(index)">Remove</button>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
+    <p v-if="!loading && environments.length === 0" class="text-sm text-slate-400">No environments configured.</p>
+
+    <section class="space-y-5">
+        <article v-for="(env, index) in environments" :key="env.key"
+                 class="rounded-2xl border bg-slate-900/70 p-5"
+                 :class="env.enabled ? (env.isProduction ? 'border-rose-500/40' : 'border-slate-700/60') : 'border-slate-800 opacity-70'">
+            <div class="grid gap-4 md:grid-cols-6">
+                <div>
+                    <label class="text-xs uppercase text-slate-400">Code</label>
+                    <input v-model="env.code" @@input="env.code = env.code.toUpperCase()" maxlength="30"
+                           :readonly="env.persisted" :title="env.persisted ? 'Codes of saved environments cannot be changed' : ''"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-semibold read-only:opacity-70" />
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Name</label>
+                    <input v-model="env.displayName" :placeholder="env.code"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-3">
+                    <label class="text-xs uppercase text-slate-400">Description</label>
+                    <input v-model="env.description" placeholder="optional"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+            </div>
+
+            <div class="mt-4 flex flex-wrap items-center gap-5 text-sm text-slate-200">
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" class="accent-emerald-500 h-4 w-4" v-model="env.enabled" @@change="onEnabledChange(env)" /> Enabled
+                </label>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="defaultEnvironment" class="accent-indigo-500 h-4 w-4"
+                           :checked="env.isDefault" :disabled="!env.enabled" @@change="setDefault(env)" /> Default
+                </label>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" class="accent-rose-500 h-4 w-4" v-model="env.isProduction" /> Production
+                    <span class="text-xs text-slate-500">(manual import needs typed confirmation)</span>
+                </label>
+            </div>
+
+            <div class="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                <p class="text-xs uppercase tracking-wide text-slate-400 mb-3">CurrencyRates API connection</p>
+                <div class="grid gap-4 md:grid-cols-6">
+                    <div class="md:col-span-3">
+                        <label class="text-xs uppercase text-slate-400">Base URL</label>
+                        <input v-model="env.connection.baseUrl" placeholder="http://server:5144/"
+                               class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono" />
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="text-xs uppercase text-slate-400">Environment name in API</label>
+                        <input v-model="env.connection.remoteEnvironment" :placeholder="env.code + ' (same as code)'"
+                               class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    </div>
+                    <div>
+                        <label class="text-xs uppercase text-slate-400">Timeout (s)</label>
+                        <input v-model.number="env.connection.timeoutSeconds" type="number" min="5" max="600"
+                               class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label class="text-xs uppercase text-slate-400">Authentication</label>
+                        <select v-model="env.connection.authType" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                            <option v-for="type in authTypes" :key="type.value" :value="type.value">{{ type.label }}</option>
+                        </select>
+                    </div>
+
+                    <div v-if="env.connection.authType === 'ApiKey'" class="md:col-span-2">
+                        <label class="text-xs uppercase text-slate-400">Header name</label>
+                        <input v-model="env.connection.apiKeyHeader" placeholder="X-Api-Key"
+                               class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    </div>
+                    <div v-if="env.connection.authType === 'Basic'" class="md:col-span-2">
+                        <label class="text-xs uppercase text-slate-400">Username</label>
+                        <input v-model="env.connection.username" autocomplete="off"
+                               class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                    </div>
+                    <template v-if="env.connection.authType === 'OAuth2ClientCredentials'">
+                        <div class="md:col-span-4">
+                            <label class="text-xs uppercase text-slate-400">Token URL</label>
+                            <input v-model="env.connection.tokenUrl" placeholder="https://login.example.com/oauth2/token"
+                                   class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono" />
+                        </div>
+                        <div class="md:col-span-3">
+                            <label class="text-xs uppercase text-slate-400">Client ID</label>
+                            <input v-model="env.connection.clientId" autocomplete="off"
+                                   class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                        </div>
+                        <div class="md:col-span-3">
+                            <label class="text-xs uppercase text-slate-400">Scope</label>
+                            <input v-model="env.connection.scope" placeholder="optional"
+                                   class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                        </div>
+                    </template>
+
+                    <div v-if="env.connection.authType !== 'None'" class="md:col-span-4">
+                        <label class="text-xs uppercase text-slate-400">{{ secretLabel(env.connection.authType) }}</label>
+                        <div class="mt-1 flex items-center gap-3">
+                            <input v-model="env.connection.secret" type="password" autocomplete="new-password"
+                                   :disabled="env.connection.clearSecret"
+                                   :placeholder="env.connection.hasSecret ? '•••••••• stored – type to replace' : 'not set'"
+                                   class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm disabled:opacity-50" />
+                            <span v-if="env.connection.hasSecret && !env.connection.secret && !env.connection.clearSecret"
+                                  class="text-xs text-emerald-300 whitespace-nowrap">● stored</span>
+                            <label v-if="env.connection.hasSecret" class="inline-flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap cursor-pointer">
+                                <input type="checkbox" class="accent-rose-500" v-model="env.connection.clearSecret" /> remove
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div class="text-xs text-slate-400">
+                    <template v-if="usageOf(env).schedule.length || usageOf(env).companies.length">
+                        <span v-if="usageOf(env).schedule.length">Schedule: {{ usageOf(env).schedule.join(", ") }}</span>
+                        <span v-if="usageOf(env).schedule.length && usageOf(env).companies.length"> · </span>
+                        <span v-if="usageOf(env).companies.length">Companies: {{ usageOf(env).companies.join(", ") }}</span>
+                    </template>
+                    <span v-else>Not used yet</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <span v-if="env.test" class="text-xs" :class="env.test.success ? 'text-emerald-300' : 'text-rose-300'">
+                        {{ env.test.message }}<span v-if="env.test.latencyMs !== undefined"> ({{ env.test.latencyMs }} ms)</span>
+                    </span>
+                    <button class="px-3 py-1.5 rounded-lg border border-sky-500/60 text-sky-100 text-xs hover:bg-sky-500/20 transition disabled:opacity-40"
+                            :disabled="!env.persisted || env.testing" :title="env.persisted ? 'Uses the saved settings' : 'Save the environment first'"
+                            @@click="testConnection(env)">{{ env.testing ? "Testing…" : "Test connection" }}</button>
+                    <button class="px-3 py-1.5 rounded-lg border border-rose-500/60 text-rose-100 text-xs hover:bg-rose-500/20 transition"
+                            @@click="removeEnvironment(index)">Remove</button>
+                </div>
+            </div>
+        </article>
     </section>
-    <p class="mt-3 text-xs text-slate-500">
-        Production environments need the company code typed in to confirm a manual import. Disabled environments are hidden
-        in the UI and rejected by imports; an environment used by the worker schedule cannot be disabled or removed.
+
+    <p class="mt-4 text-xs text-slate-500">
+        Disabled environments are hidden in the UI and rejected by imports; an environment used by the worker schedule cannot be
+        disabled or removed. "Test connection" uses the saved settings and reads the currency list of a company enabled for the environment.
     </p>
 
     <div class="mt-6 flex items-center gap-3">
@@ -116,7 +191,14 @@
                     errors: [],
                     savedAt: null,
                     loading: true,
-                    saving: false
+                    saving: false,
+                    authTypes: [
+                        { value: "None", label: "None" },
+                        { value: "ApiKey", label: "API key (header)" },
+                        { value: "Basic", label: "Basic (username + password)" },
+                        { value: "Bearer", label: "Bearer token" },
+                        { value: "OAuth2ClientCredentials", label: "OAuth2 client credentials" }
+                    ]
                 };
             },
             async mounted() {
@@ -124,21 +206,41 @@
             },
             methods: {
                 toEditable(env, persisted) {
+                    const connection = env.connection || {};
                     return {
                         key: nextKey++,
                         persisted,
+                        testing: false,
+                        test: null,
                         code: env.code || "",
                         displayName: env.displayName || "",
                         description: env.description || "",
                         isProduction: !!env.isProduction,
                         isDefault: !!env.isDefault,
-                        enabled: env.enabled !== false
+                        enabled: env.enabled !== false,
+                        connection: {
+                            baseUrl: connection.baseUrl || "",
+                            remoteEnvironment: connection.remoteEnvironment || "",
+                            timeoutSeconds: connection.timeoutSeconds || 60,
+                            authType: connection.authType || "None",
+                            apiKeyHeader: connection.apiKeyHeader || "",
+                            username: connection.username || "",
+                            tokenUrl: connection.tokenUrl || "",
+                            clientId: connection.clientId || "",
+                            scope: connection.scope || "",
+                            hasSecret: !!connection.hasSecret,
+                            secret: "",
+                            clearSecret: false
+                        }
                     };
                 },
                 applyResponse(body) {
                     this.environments = (body.environments || []).map(env => this.toEditable(env, true));
                     this.usage = body.usage || {};
                     this.migrated = !!body.migratedFromSettings;
+                    if (this.migrated) {
+                        this.environments.forEach(env => env.persisted = false);
+                    }
                 },
                 async load() {
                     this.loading = true;
@@ -152,15 +254,19 @@
                             return;
                         }
                         this.applyResponse(body);
-                        // Imported environments are not stored yet, so their codes can still be edited.
-                        if (this.migrated) {
-                            this.environments.forEach(env => env.persisted = false);
-                        }
                     } catch (error) {
                         this.errors = [error.toString()];
                     } finally {
                         this.loading = false;
                     }
+                },
+                secretLabel(authType) {
+                    return {
+                        ApiKey: "API key",
+                        Basic: "Password",
+                        Bearer: "Token",
+                        OAuth2ClientCredentials: "Client secret"
+                    }[authType] || "Secret";
                 },
                 usageOf(env) {
                     const key = Object.keys(this.usage).find(code => code.toUpperCase() === (env.code || "").toUpperCase());
@@ -177,7 +283,10 @@
                     }
                 },
                 addEnvironment() {
-                    this.environments.push(this.toEditable({ enabled: true, isDefault: this.environments.length === 0 }, false));
+                    const template = this.environments.find(env => env.connection.baseUrl);
+                    const added = this.toEditable({ enabled: true, isDefault: this.environments.length === 0 }, false);
+                    added.connection.baseUrl = template ? template.connection.baseUrl : "";
+                    this.environments.push(added);
                 },
                 removeEnvironment(index) {
                     const env = this.environments[index];
@@ -195,6 +304,19 @@
                         if (next) next.isDefault = true;
                     }
                 },
+                async testConnection(env) {
+                    env.testing = true;
+                    env.test = null;
+                    try {
+                        const response = await fetch(`/api/ifs-environments/${encodeURIComponent(env.code)}/test`, { method: "POST" });
+                        const body = await this.fx.readJson(response);
+                        env.test = response.ok ? body : { success: false, message: this.fx.errorText(body, response) };
+                    } catch (error) {
+                        env.test = { success: false, message: error.toString() };
+                    } finally {
+                        env.testing = false;
+                    }
+                },
                 async save() {
                     this.saving = true;
                     this.errors = [];
@@ -205,7 +327,20 @@
                         description: env.description.trim() || null,
                         isProduction: env.isProduction,
                         isDefault: env.isDefault,
-                        enabled: env.enabled
+                        enabled: env.enabled,
+                        connection: {
+                            baseUrl: env.connection.baseUrl.trim() || null,
+                            remoteEnvironment: env.connection.remoteEnvironment.trim() || null,
+                            timeoutSeconds: Number.isFinite(env.connection.timeoutSeconds) ? env.connection.timeoutSeconds : 60,
+                            authType: env.connection.authType,
+                            apiKeyHeader: env.connection.apiKeyHeader.trim() || null,
+                            username: env.connection.username.trim() || null,
+                            tokenUrl: env.connection.tokenUrl.trim() || null,
+                            clientId: env.connection.clientId.trim() || null,
+                            scope: env.connection.scope.trim() || null,
+                            secret: env.connection.secret || null,
+                            clearSecret: env.connection.clearSecret
+                        }
                     }));
                     try {
                         const response = await fetch("/api/ifs-environments", {
