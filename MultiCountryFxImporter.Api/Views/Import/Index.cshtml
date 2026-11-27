@@ -36,7 +36,7 @@
                 <span class="text-slate-400">Reference currency</span>
                 <span class="text-right text-slate-100">{{ refCurrency(profile) }}</span>
                 <span class="text-slate-400">Valid from</span>
-                <span class="text-right text-slate-100">{{ profile.validFromPolicy === "NextBankingDay" ? "next weekday after rate date" : "rate date" }}</span>
+                <span class="text-right text-slate-100">{{ profile.validFromPolicy === "NextDay" ? "day after rate date (D+1)" : "rate date" }}</span>
                 <span class="text-slate-400">Currency type / table</span>
                 <span class="text-right text-slate-100">{{ profile.currencyType }} / {{ profile.cTableNo || profile.bankModule }}</span>
             </div>

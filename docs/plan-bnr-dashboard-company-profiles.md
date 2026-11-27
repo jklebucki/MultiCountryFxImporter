@@ -1,6 +1,6 @@
 # Plan wdrożenia: bank BNR (Rumunia), profile importu spółek, dashboard statusu banków, ręczny import
 
-Status: **etapy 1–4 zrobione**, etapy 5–6 otwarte · data: 2026-11-27
+Status: **etapy 1–5 zrobione**, etap 6 (uruchomienie SRL) otwarty · data: 2026-11-27
 
 ## 0. Cel
 
@@ -75,14 +75,14 @@ Nowa sekcja `companyProfiles` w tym samym pliku co harmonogram (`worker-schedule
       "enabled": true
     },
     {
-      "company": "<KOD_SRL_W_IFS>",
+      "company": "SRL",
       "displayName": "… SRL (RO)",
       "bankModule": "BNR",
       "refCurrencyCode": "RON",
       "currencyType": "1",
       "defaultDirectCurrencyRateRound": 4,
       "cTableNo": "BNR",
-      "validFromPolicy": "SameDay",
+      "validFromPolicy": "NextDay",
       "environments": ["TEST"],
       "enabled": true
     }
@@ -90,7 +90,7 @@ Nowa sekcja `companyProfiles` w tym samym pliku co harmonogram (`worker-schedule
   "workerSchedule": {
     "environments": [
       { "environment": "TEST", "company": "KFT", "runAtLocalTime": "12:05:00" },
-      { "environment": "TEST", "company": "<KOD_SRL_W_IFS>", "runAtLocalTime": "12:30:00" }
+      { "environment": "TEST", "company": "SRL", "runAtLocalTime": "12:30:00" }
     ]
   }
 }
@@ -101,7 +101,7 @@ Zasady:
 - **Jedna spółka → jeden bank.** Bank zawsze wynika z profilu. `bankModule` w wpisie harmonogramu staje się przestarzały: przy odczycie jest ignorowany (lub, przy niezgodności z profilem, zgłaszany jako błąd walidacji), a przy zapisie usuwany.
 - Brak profilu = **błąd** („Spółka X nie ma przypisanego banku”), a nie ciche użycie MNB.
 - `refCurrencyCode`, `cTableNo` i zaokrąglenie mają wartości domyślne z `BankModuleDefinition`, a profil może je nadpisać.
-- `validFromPolicy`: `SameDay` (data kursu = `ValidFrom`, jak dziś) albo `NextBankingDay` (kurs z dnia D obowiązuje w IFS od D+1). **Decyzja dla SRL należy do księgowości RO** (zob. pkt 9).
+- `validFromPolicy`: `SameDay` (data kursu = `ValidFrom`, jak dziś) albo `NextDay` (kurs opublikowany w dniu D obowiązuje w IFS od D+1 **kalendarzowo**, więc piątkowy kurs obejmuje sobotę–poniedziałek). Dla SRL obowiązuje `NextDay`, zob. pkt 11.
 - **Migracja:** przy pierwszym odczycie, gdy `companyProfiles` nie istnieje, profile powstają z unikalnych par `company + bankModule` z obecnego harmonogramu i z wartości `CurrencyRatesImport`/`Worker`. Dla obecnego KFT nic się nie zmienia w działaniu.
 
 Nowe typy w `Core/Models`: `CompanyImportProfile`, `ValidFromPolicy`. `WorkerScheduleFile` dostaje `CompanyProfiles`.
@@ -183,15 +183,15 @@ Nawigacja: **Dashboard · Ręczny import · Harmonogram · Spółki · Logi · A
 | 2 ✅ | **Profile spółek + wspólna usługa** | `Core/Models/CompanyImportProfile.cs`, `Core/Interfaces/ICurrencyRatesImportService.cs`, `Infrastructure/CurrencyRatesImportService.cs`, `WorkerScheduleStore` (migracja), `Worker.cs`, `CurrencyRatesImportController.cs` | Najbardziej ryzykowny etap: Worker przechodzi na usługę. Klucz deduplikacji `Env\|Company` (bank wynika z profilu). Stan w `worker-run-state.json` migrujemy, żeby nie odpalił importu ponownie tego samego dnia |
 | 3 ✅ | **API:** profile, imports, history, bank-status, `[Authorize]` | nowe kontrolery, `IBankAvailabilityProbe` w importerach | |
 | 4 ✅ | **UI:** dashboard, ręczny import, spółki, harmonogram | `Views/Home/Index.cshtml` (przepisany), `Views/Import/Index.cshtml`, `Views/Companies/Index.cshtml`, `Views/WorkerSchedule/Index.cshtml`, `_Layout.cshtml` | Usunięcie kart CSV i starych formularzy |
-| 5 | **Testy i porządki** | nowy projekt `MultiCountryFxImporter.Tests` (xUnit) | Parser BNR na zapisanych próbkach (current / 10days / year, multiplier, brak Cube), `ValidFromPolicy`, migracja profili, walidacja. README i `description.md` |
+| 5 ✅ | **Testy i porządki** | nowy projekt `MultiCountryFxImporter.Tests` (xUnit) | Parser BNR na zapisanych próbkach (current / 10days / year, multiplier, brak Cube), `ValidFromPolicy`, migracja profili, walidacja. README i `description.md` |
 | 6 | **Uruchomienie SRL** | `worker-schedule.json` na serwerze | TEST: podgląd → import → kontrola w IFS przez księgowość RO → PROD |
 
 Etap 1 można wdrożyć od razu i niezależnie (po dodaniu do `import-options` BNR da się wybrać w obecnym UI). Etapy 2–4 idą razem, bo UI zależy od profili.
 
 ## 9. Do decyzji przed etapem 2 / 6
 
-1. **Kod spółki SRL w IFS** i środowiska, w których ma działać (czy SRL jest już w TEST/SZKOL?). Czy endpoint `currency-codes/{env}?company=…` zwraca dla niej listę walut z `convFactor`?
-2. **`ValidFrom` dla SRL:** czy kurs BNR z dnia D ma obowiązywać w IFS od D, czy od następnego dnia roboczego? W rumuńskiej praktyce VAT stosuje się „ostatni kurs ogłoszony przez BNR przed datą wymagalności”. Decyzję potwierdza księgowość RO.
+1. ✅ **Kod spółki: `SRL`.** Do potwierdzenia: środowiska i czy endpoint `currency-codes` zwraca dla niej waluty. Pierwotne pytanie: **Kod spółki SRL w IFS** i środowiska, w których ma działać (czy SRL jest już w TEST/SZKOL?). Czy endpoint `currency-codes/{env}?company=…` zwraca dla niej listę walut z `convFactor`?
+2. ✅ **`ValidFrom` dla SRL: od D+1 (`NextDay`)**, zob. pkt 11. Pierwotne pytanie: **`ValidFrom` dla SRL:** czy kurs BNR z dnia D ma obowiązywać w IFS od D, czy od następnego dnia roboczego? W rumuńskiej praktyce VAT stosuje się „ostatni kurs ogłoszony przez BNR przed datą wymagalności”. Decyzję potwierdza księgowość RO.
 3. **Typ kursu (`CurrencyType`) i `cTableNo`** w IFS dla SRL: czy też `1` / `BNR`?
 4. **Godzina harmonogramu SRL:** po 12:15 czasu PL (publikacja BNR ok. 12:00 PL). Proponuję 12:30.
 5. **Endpointy CSV (`/api/FxRate/csv*`):** usunąć z backendu (rekomendacja) czy tylko z UI?
@@ -203,3 +203,34 @@ Etap 1 można wdrożyć od razu i niezależnie (po dodaniu do `import-options` B
 - **Migracja harmonogramu na produkcji** (`worker-schedule.json` nie jest w repo). Mitygacja: automatyczna migracja z backupem pliku (`.bak`) przy pierwszym zapisie i test na kopii produkcyjnego pliku.
 - **Podwójny import w dniu wdrożenia** po zmianie klucza deduplikacji. Mitygacja: migracja kluczy w `worker-run-state.json`.
 - **Rumuńskie święta:** import „na dzień” bez publikacji zwraca czytelny komunikat z datą ostatniej publikacji, a nie ogólne „No matching rates”.
+
+## 11. Kiedy obowiązuje kurs BNR w Rumunii (ustalenia, 2026-11-27)
+
+Źródła przeczytane w oryginale:
+- **Codul fiscal** (Legea 227/2015) i **Norme metodologice** (HG 1/2016): wersja skonsolidowana na ANAF `Cod_fiscal_norme_2023.htm`, stan na Legea 204/2026 i HG 602/2025;
+- **OMFP 1802/2014**: PDF z ANAF.
+
+**VAT: jednoznacznie D+1.**
+- Codul fiscal, art. 290 alin. (2): przy podstawie opodatkowania w walucie stosuje się *„ultimul curs de schimb comunicat de Banca Națională a României […] valabil la data la care intervine exigibilitatea taxei”*.
+- Norme metodologice, pkt 35 alin. (1): *„prin ultimul curs de schimb comunicat de Banca Națională a României se înțelege cursul de schimb comunicat de respectiva bancă în ziua anterioară și care este valabil pentru operațiunile care se vor desfășura în ziua următoare”*.
+- → Kurs opublikowany przez BNR w dniu D (ok. 13:00) obowiązuje dla operacji z dnia **D+1**. Dla operacji z soboty, niedzieli i poniedziałku obowiązuje ostatni ogłoszony kurs, czyli piątkowy.
+
+**Księgowość (OMFP 1802/2014): ta sama zasada.**
+- pkt 319: transakcję w walucie ujmuje się *„la cursul de schimb valutar, comunicat de Banca Națională a României, de la data efectuării operațiunii”*. Sam ten zapis nie mówi, czy chodzi o kurs ogłoszony w dniu D, czy dla dnia D.
+- pkt 325 alin. (2) lit. a): dla transakcji z ostatniego dnia miesiąca stosuje się *„cursul de schimb al pieței valutare, comunicat de BNR, din ultima zi bancară anterioară operațiunii”*. To jest kurs z poprzedniego dnia roboczego, zgodnie z regułą VAT.
+- Codul fiscal art. 11 alin. (4) (podatek dochodowy) mówi o kursie *„valabil pentru datele respective”* (ważnym dla danej daty).
+- → Jedna tabela kursów w IFS z `ValidFrom = D+1` jest spójna z VAT i z praktyką księgową.
+
+**Wyjątek: wycena na koniec miesiąca.**
+- pkt 325 alin. (1) i (2) lit. b): należności, zobowiązania i środki pieniężne w walucie wycenia się po kursie *„din ultima zi bancară a lunii în cauză”*, czyli po kursie **ogłoszonym** w ostatnim dniu roboczym miesiąca.
+- Przy `NextDay` ten kurs ma w IFS `ValidFrom` = 1. dzień kolejnego miesiąca. Rewaluacja w IFS uruchomiona z datą ostatniego dnia miesiąca weźmie więc kurs **z dnia poprzedniego**, a nie wymagany.
+- **Do ustalenia z księgowością RO / konsultantem IFS** (jedno z trzech):
+  - rewaluację uruchamiać z datą 1. dnia kolejnego miesiąca;
+  - albo osobny typ kursu (`CurrencyType`) do wyceny, importowany z `SameDay`;
+  - albo kurs wyceny wprowadzać ręcznie.
+
+**Decyzja w systemie:** profil `SRL` → bank `BNR`, `validFromPolicy = NextDay`. Polityka `NextDay` przesuwa datę o dzień **kalendarzowy**, a nie o dzień roboczy, żeby transakcje weekendowe dostały kurs piątkowy.
+- Rumuńskie święta nie wymagają obsługi: kurs obowiązuje w IFS, dopóki nie zastąpi go następny.
+- Przykład: kurs z poniedziałku przed świętem we wtorek obowiązuje od wtorku do dnia po kolejnej publikacji.
+
+> Zastrzeżenie: to interpretacja przepisów przygotowana do wdrożenia, a nie opinia prawna. Przed uruchomieniem PROD potwierdzić z księgową / biegłym SRL, zwłaszcza kwestię wyceny na koniec miesiąca.

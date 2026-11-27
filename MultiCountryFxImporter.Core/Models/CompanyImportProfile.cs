@@ -11,8 +11,13 @@ public enum ValidFromPolicy
     /// <summary>Rate published on day D is valid in IFS from D.</summary>
     SameDay,
 
-    /// <summary>Rate published on day D is valid in IFS from the next weekday after D.</summary>
-    NextBankingDay
+    /// <summary>
+    /// Rate published on day D is valid in IFS from the next calendar day D+1 (and stays valid until the next
+    /// publication takes over), so Friday's rate covers Saturday–Monday. Romanian rule: Codul fiscal art. 290 (2)
+    /// with Norme metodologice pct. 35 (1) – the rate communicated by BNR on the previous day applies to the
+    /// operations of the following day.
+    /// </summary>
+    NextDay
 }
 
 /// <summary>

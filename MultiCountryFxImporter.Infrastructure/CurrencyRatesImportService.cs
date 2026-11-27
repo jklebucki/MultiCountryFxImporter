@@ -308,7 +308,7 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
         {
             Currency = rate.Currency.ToUpperInvariant(),
             RateDate = rateDate,
-            ValidFrom = profile.ValidFromPolicy == ValidFromPolicy.NextBankingDay ? BankProbe.NextWeekday(rateDate) : rateDate,
+            ValidFrom = profile.ValidFromPolicy == ValidFromPolicy.NextDay ? rateDate.AddDays(1) : rateDate,
             BankRate = rate.Rate,
             BankUnit = bankUnit,
             Rate = rateForIfs,

@@ -90,17 +90,6 @@ public static class BankProbe
         return day;
     }
 
-    public static DateOnly NextWeekday(DateOnly date)
-    {
-        var next = date.AddDays(1);
-        while (!IsWeekday(next))
-        {
-            next = next.AddDays(1);
-        }
-
-        return next;
-    }
-
     private static DateOnly PreviousWeekday(DateOnly date)
     {
         var previous = date.AddDays(-1);

@@ -43,6 +43,16 @@ dotnet run --project MultiCountryFxImporter.Api
 dotnet run --project MultiCountryFxImporter.Worker
 ```
 
+## Tests
+
+```bash
+dotnet test MultiCountryFxImporter.Tests
+```
+
+xUnit tests cover the BNR/ECB parsers and feed selection, availability probes, the shared import service (validation,
+rescaling, ValidFrom policies, IFS failures), the config store migration, SQLite history, worker run state and API validation.
+They use in-memory fakes only (no network, no IFS). The test project rolls forward to newer .NET runtimes.
+
 ## Company Import Profiles
 
 Every IFS company has exactly one import profile (stored in `worker-schedule.json` under `companyProfiles`,
@@ -55,7 +65,7 @@ edited on the **Companies** page / `PUT /api/company-profiles`):
 | `refCurrencyCode` | Optional; defaults to the bank currency (`HUF`, `EUR`, `RON`) |
 | `currencyType`, `cTableNo` | IFS currency type and table (table defaults to the bank code) |
 | `defaultDirectCurrencyRateRound` | Decimals when IFS has none for a currency |
-| `validFromPolicy` | `SameDay` (rate of D valid from D) or `NextBankingDay` (valid from the next weekday) |
+| `validFromPolicy` | `SameDay` (rate of D valid from D) or `NextDay` (rate published on D valid from D+1; required for Romania, see `docs/plan-bnr-dashboard-company-profiles.md` §11) |
 | `environments` | Allowed IFS environments (empty = all) |
 | `enabled` | Disabled companies are not imported |
 
