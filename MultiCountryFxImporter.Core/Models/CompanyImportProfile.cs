@@ -37,8 +37,11 @@ public sealed class CompanyImportProfile
 
     public string CurrencyType { get; set; } = "1";
 
-    /// <summary>Used when IFS does not return DecimalsInRate for a currency.</summary>
-    public int DefaultDirectCurrencyRateRound { get; set; } = 2;
+    /// <summary>
+    /// Decimals used when IFS does not return DecimalsInRate for a currency. Empty = the bank default
+    /// (<see cref="BankModuleDefinition.RateDecimals"/>: MNB 2, ECB 5, BNR 4).
+    /// </summary>
+    public int? DefaultDirectCurrencyRateRound { get; set; }
 
     /// <summary>Overrides the IFS currency table number (defaults to the bank module code) when set.</summary>
     public string? CTableNo { get; set; }

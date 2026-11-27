@@ -31,6 +31,8 @@ public sealed class BnrImporter : IBankCurrencyImporter
         Code = BankModuleCatalog.BnrCode,
         DisplayName = "Banca Națională a României",
         DefaultRefCurrencyCode = BaseCurrency,
+        // BNR always publishes 4 decimals.
+        RateDecimals = 4,
         PublicationTime = new TimeOnly(13, 0),
         PublicationTimeZoneId = "Europe/Bucharest"
     };

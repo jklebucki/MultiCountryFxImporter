@@ -41,6 +41,19 @@ public class EcbImporterTests
     }
 }
 
+public class BankDecimalsTests
+{
+    // Measured on the live feeds (Oct–Nov 2026): MNB 2 decimals (sometimes zero-padded to 5),
+    // ECB 5 significant digits (GBP 0.87055 → 5 decimals), BNR always 4.
+    [Fact]
+    public void BanksPublishTheirOwnPrecision()
+    {
+        Assert.Equal(2, new MnbImporter(new MultiCountryFxImporter.MnbClient.MNBArfolyamServiceSoapClient()).ModuleDefinition.RateDecimals);
+        Assert.Equal(5, new EcbImporter(new HttpClient()).ModuleDefinition.RateDecimals);
+        Assert.Equal(4, new BnrImporter(new HttpClient()).ModuleDefinition.RateDecimals);
+    }
+}
+
 public class BankProbeTests
 {
     private static readonly BankModuleDefinition Bnr = new()

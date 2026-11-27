@@ -24,6 +24,8 @@ namespace MultiCountryFxImporter.Infrastructure
             Code = BankModuleCatalog.MnbCode,
             DisplayName = "Magyar Nemzeti Bank",
             DefaultRefCurrencyCode = "HUF",
+            // MNB publishes 2 decimals (some days padded with zeros, e.g. 224,89000).
+            RateDecimals = 2,
             PublicationTime = new TimeOnly(12, 0),
             PublicationTimeZoneId = "Europe/Budapest"
         };

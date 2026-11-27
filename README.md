@@ -86,7 +86,7 @@ edited on the **Companies** page / `PUT /api/company-profiles`):
 | `bankModule` | Rate source: `MNB`, `ECB`, `BNR` |
 | `refCurrencyCode` | Optional; defaults to the bank currency (`HUF`, `EUR`, `RON`) |
 | `currencyType`, `cTableNo` | IFS currency type and table (table defaults to the bank code) |
-| `defaultDirectCurrencyRateRound` | Decimals when IFS has none for a currency |
+| `defaultDirectCurrencyRateRound` | Decimals when IFS has none for a currency; empty = bank default (MNB 2, ECB 5, BNR 4 – the precision each bank publishes) |
 | `validFromPolicy` | `SameDay` (rate of D valid from D) or `NextDay` (rate published on D valid from D+1; required for Romania, see `docs/plan-bnr-dashboard-company-profiles.md` §11) |
 | `environments` | Allowed IFS environments (empty = all) |
 | `enabled` | Disabled companies are not imported |

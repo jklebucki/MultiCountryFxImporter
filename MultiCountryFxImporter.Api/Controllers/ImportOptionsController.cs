@@ -24,7 +24,7 @@ public class ImportOptionsController : ControllerBase
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
         var modules = _importerResolver.GetAvailableModules()
-            .Select(module => new ImportBankModuleOption(module.Code, module.DisplayName, module.DefaultRefCurrencyCode))
+            .Select(module => new ImportBankModuleOption(module.Code, module.DisplayName, module.DefaultRefCurrencyCode, module.RateDecimals))
             .ToList();
 
         var defaultBankModule = modules
@@ -61,4 +61,4 @@ public sealed record ImportOptionsResponse(
 /// <summary>Environment info for the import UI (no connection details or secrets).</summary>
 public sealed record ImportEnvironmentOption(string Code, string DisplayName, bool IsProduction, bool IsDefault);
 
-public sealed record ImportBankModuleOption(string Code, string DisplayName, string DefaultRefCurrencyCode);
+public sealed record ImportBankModuleOption(string Code, string DisplayName, string DefaultRefCurrencyCode, int RateDecimals);

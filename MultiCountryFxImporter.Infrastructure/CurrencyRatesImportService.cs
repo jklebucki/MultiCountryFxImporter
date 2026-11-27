@@ -218,7 +218,7 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
             .ToList();
 
         result.Rates = rates
-            .Select(rate => BuildLine(rate, currencyMap[rate.Currency], profile))
+            .Select(rate => BuildLine(rate, currencyMap[rate.Currency], profile, definition))
             // When two rate dates map to the same ValidFrom keep the newest rate.
             .GroupBy(line => (line.Currency, line.ValidFrom))
             .Select(group => group.OrderByDescending(line => line.RateDate).First())
@@ -310,7 +310,11 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
         }
     }
 
-    private static ImportRateLine BuildLine(FxRate rate, CompanyCurrencyDefinition definition, CompanyImportProfile profile)
+    private static ImportRateLine BuildLine(
+        FxRate rate,
+        CompanyCurrencyDefinition definition,
+        CompanyImportProfile profile,
+        BankModuleDefinition bank)
     {
         var bankUnit = rate.RateUnit > 0 ? rate.RateUnit : 1m;
         var convFactor = definition.ConvFactor > 0 ? definition.ConvFactor : bankUnit;
@@ -327,7 +331,8 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
             BankUnit = bankUnit,
             Rate = rateForIfs,
             ConvFactor = convFactor,
-            Round = definition.DecimalsInRate ?? profile.DefaultDirectCurrencyRateRound
+            // IFS currency setting first, then the company override, then the bank's published precision.
+            Round = definition.DecimalsInRate ?? profile.DefaultDirectCurrencyRateRound ?? bank.RateDecimals
         };
     }
 

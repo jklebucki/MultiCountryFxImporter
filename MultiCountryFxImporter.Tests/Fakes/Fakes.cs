@@ -103,9 +103,15 @@ public sealed class FakeApiClient : ICurrencyRatesApiClient
 
 public sealed class FakeImporter : IBankCurrencyImporter
 {
-    public FakeImporter(string code, string refCurrency = "XXX")
+    public FakeImporter(string code, string refCurrency = "XXX", int rateDecimals = 4)
     {
-        ModuleDefinition = new BankModuleDefinition { Code = code, DisplayName = $"{code} bank", DefaultRefCurrencyCode = refCurrency };
+        ModuleDefinition = new BankModuleDefinition
+        {
+            Code = code,
+            DisplayName = $"{code} bank",
+            DefaultRefCurrencyCode = refCurrency,
+            RateDecimals = rateDecimals
+        };
     }
 
     public BankModuleDefinition ModuleDefinition { get; }

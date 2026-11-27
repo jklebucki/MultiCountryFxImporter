@@ -67,9 +67,10 @@
                 </div>
                 <div>
                     <label class="text-xs uppercase text-slate-400">Default decimals</label>
-                    <input v-model.number="profile.defaultDirectCurrencyRateRound" type="number" min="0" max="10"
+                    <input v-model="profile.defaultDirectCurrencyRateRound" type="number" min="0" max="10"
+                           :placeholder="bankDecimals(profile.bankModule) + ' (bank default)'"
                            class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    <p class="mt-1 text-[11px] text-slate-500">Used when IFS has no decimals for a currency.</p>
+                    <p class="mt-1 text-[11px] text-slate-500">Used when IFS has no decimals for a currency. Empty = {{ profile.bankModule }} default ({{ bankDecimals(profile.bankModule) }}).</p>
                 </div>
 
                 <div class="md:col-span-2">
@@ -151,7 +152,7 @@
                         bankModule: profile.bankModule || (this.banks[0]?.code ?? ""),
                         refCurrencyCode: profile.refCurrencyCode || "",
                         currencyType: profile.currencyType || "1",
-                        defaultDirectCurrencyRateRound: profile.defaultDirectCurrencyRateRound ?? 2,
+                        defaultDirectCurrencyRateRound: profile.defaultDirectCurrencyRateRound ?? "",
                         cTableNo: profile.cTableNo || "",
                         validFromPolicy: profile.validFromPolicy || "SameDay",
                         environments: (profile.environments || []).map(env => this.environments.find(known => known.toUpperCase() === env.toUpperCase()) || env),
@@ -185,6 +186,10 @@
                         this.loading = false;
                     }
                 },
+                bankDecimals(code) {
+                    const bank = this.banks.find(item => item.code === code);
+                    return bank && Number.isFinite(bank.rateDecimals) ? bank.rateDecimals : "";
+                },
                 bankDefaultRef(code) {
                     return this.banks.find(bank => bank.code === code)?.defaultRefCurrencyCode || "";
                 },
@@ -215,7 +220,9 @@
                         bankModule: profile.bankModule,
                         refCurrencyCode: profile.refCurrencyCode.trim() || null,
                         currencyType: String(profile.currencyType ?? "").trim(),
-                        defaultDirectCurrencyRateRound: Number.isFinite(profile.defaultDirectCurrencyRateRound) ? profile.defaultDirectCurrencyRateRound : 2,
+                        defaultDirectCurrencyRateRound: profile.defaultDirectCurrencyRateRound === "" || profile.defaultDirectCurrencyRateRound === null
+                            ? null
+                            : Number(profile.defaultDirectCurrencyRateRound),
                         cTableNo: profile.cTableNo.trim() || null,
                         validFromPolicy: profile.validFromPolicy,
                         environments: profile.environments,

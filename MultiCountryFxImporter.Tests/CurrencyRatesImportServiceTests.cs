@@ -12,7 +12,7 @@ public class CurrencyRatesImportServiceTests
     private readonly FakeConfigStore _config = new();
     private readonly FakeApiClient _ifs = new();
     private readonly FakeHistoryStore _history = new();
-    private readonly FakeImporter _bnr = new("BNR", "RON");
+    private readonly FakeImporter _bnr = new("BNR", "RON", rateDecimals: 4);
     private readonly FakeImporter _mnb = new("MNB", "HUF");
 
     public CurrencyRatesImportServiceTests()
@@ -110,6 +110,26 @@ public class CurrencyRatesImportServiceTests
         Assert.Equal(3.0695m, jpy.Rate);
         Assert.Equal(100m, jpy.ConvFactor);
         Assert.Equal(4, jpy.Round); // IFS has no decimals → profile default
+    }
+
+    [Fact]
+    public async Task Decimals_IfsSettingWins_ThenProfileOverride_ThenBankDefault()
+    {
+        _config.File.CompanyProfiles[0].DefaultDirectCurrencyRateRound = null;
+        _ifs.Currencies = new List<CompanyCurrencyDefinition>
+        {
+            new() { CurrencyCode = "EUR", ConvFactor = 1, DecimalsInRate = 6 },
+            new() { CurrencyCode = "USD", ConvFactor = 1 }
+        };
+
+        var bankDefault = await RunAsync(request => request.DryRun = true);
+        Assert.Equal(6, bankDefault.Rates.Single(line => line.Currency == "EUR").Round);
+        Assert.Equal(4, bankDefault.Rates.Single(line => line.Currency == "USD").Round);
+
+        _config.File.CompanyProfiles[0].DefaultDirectCurrencyRateRound = 3;
+        var overridden = await RunAsync(request => request.DryRun = true);
+        Assert.Equal(6, overridden.Rates.Single(line => line.Currency == "EUR").Round);
+        Assert.Equal(3, overridden.Rates.Single(line => line.Currency == "USD").Round);
     }
 
     [Fact]

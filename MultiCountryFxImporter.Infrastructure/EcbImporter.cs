@@ -22,6 +22,8 @@ public sealed class EcbImporter : IBankCurrencyImporter
         Code = BankModuleCatalog.EcbCode,
         DisplayName = "European Central Bank",
         DefaultRefCurrencyCode = BaseCurrency,
+        // ECB publishes 5 significant digits: up to 5 decimals (GBP 0.87055), most currencies 4, JPY/HUF 2.
+        RateDecimals = 5,
         PublicationTime = new TimeOnly(16, 0),
         PublicationTimeZoneId = "Europe/Berlin"
     };
