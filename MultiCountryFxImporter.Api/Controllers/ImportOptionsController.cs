@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MultiCountryFxImporter.Core.Interfaces;
@@ -23,8 +24,19 @@ public class ImportOptionsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
+        // The worker schedules in the server's local time zone, so publication times are converted to it.
+        var serverZone = TimeZoneInfo.Local;
+        var today = DateOnly.FromDateTime(DateTime.Now);
         var modules = _importerResolver.GetAvailableModules()
-            .Select(module => new ImportBankModuleOption(module.Code, module.DisplayName, module.DefaultRefCurrencyCode, module.RateDecimals))
+            .Select(module => new ImportBankModuleOption(
+                module.Code,
+                module.DisplayName,
+                module.DefaultRefCurrencyCode,
+                module.RateDecimals,
+                module.PublicationTime.ToString("HH:mm", CultureInfo.InvariantCulture),
+                module.PublicationTimeZoneId,
+                PublicationSchedule.PublicationTimeIn(module, today, serverZone).ToString("HH:mm", CultureInfo.InvariantCulture),
+                PublicationSchedule.SuggestedRunTime(module, today, serverZone).ToString("HH:mm:ss", CultureInfo.InvariantCulture)))
             .ToList();
 
         var defaultBankModule = modules
@@ -44,7 +56,9 @@ public class ImportOptionsController : ControllerBase
             modules,
             config.CompanyProfiles,
             Enum.GetNames<ValidFromPolicy>(),
-            CurrencyRatesImportService.MaxRangeDays));
+            CurrencyRatesImportService.MaxRangeDays,
+            serverZone.Id,
+            (int)PublicationSchedule.SuggestionOffset.TotalMinutes));
     }
 }
 
@@ -56,9 +70,22 @@ public sealed record ImportOptionsResponse(
     IReadOnlyList<ImportBankModuleOption> AvailableBankModules,
     IReadOnlyList<CompanyImportProfile> CompanyProfiles,
     IReadOnlyList<string> ValidFromPolicies,
-    int MaxRangeDays);
+    int MaxRangeDays,
+    string ServerTimeZone,
+    int ScheduleOffsetMinutes);
 
 /// <summary>Environment info for the import UI (no connection details or secrets).</summary>
 public sealed record ImportEnvironmentOption(string Code, string DisplayName, bool IsProduction, bool IsDefault);
 
-public sealed record ImportBankModuleOption(string Code, string DisplayName, string DefaultRefCurrencyCode, int RateDecimals);
+/// <param name="PublicationTime">Bank's publication time in its own time zone (<paramref name="PublicationTimeZoneId"/>).</param>
+/// <param name="ServerPublicationTime">The same moment in the server's local time zone (the worker's clock).</param>
+/// <param name="SuggestedRunAtLocalTime">Suggested worker run time: server publication time + 10 minutes.</param>
+public sealed record ImportBankModuleOption(
+    string Code,
+    string DisplayName,
+    string DefaultRefCurrencyCode,
+    int RateDecimals,
+    string PublicationTime,
+    string PublicationTimeZoneId,
+    string ServerPublicationTime,
+    string SuggestedRunAtLocalTime);

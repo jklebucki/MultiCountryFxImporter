@@ -54,6 +54,42 @@ public class BankDecimalsTests
     }
 }
 
+public class PublicationScheduleTests
+{
+    private static readonly TimeZoneInfo Warsaw = TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
+
+    [Theory]
+    // Winter and summer: Budapest/Frankfurt = Warsaw time, Bucharest = Warsaw + 1 h.
+    [InlineData("MNB", "2026-11-27", "12:00", "12:10")]
+    [InlineData("ECB", "2026-11-27", "16:00", "16:10")]
+    [InlineData("BNR", "2026-11-27", "12:00", "12:10")]
+    [InlineData("BNR", "2026-07-15", "12:00", "12:10")]
+    public void ServerInWarsaw(string bankCode, string date, string publication, string suggested)
+    {
+        var bank = Bank(bankCode);
+        var day = DateOnly.Parse(date);
+
+        Assert.Equal(TimeOnly.Parse(publication), PublicationSchedule.PublicationTimeIn(bank, day, Warsaw));
+        Assert.Equal(TimeOnly.Parse(suggested), PublicationSchedule.SuggestedRunTime(bank, day, Warsaw));
+    }
+
+    [Theory]
+    // A server running in UTC (common on Linux) must schedule earlier, and the offset changes with DST.
+    [InlineData("MNB", "2026-11-27", "11:10")]
+    [InlineData("MNB", "2026-07-15", "10:10")]
+    [InlineData("BNR", "2026-11-27", "11:10")]
+    [InlineData("ECB", "2026-07-15", "14:10")]
+    public void ServerInUtc(string bankCode, string date, string suggested)
+        => Assert.Equal(TimeOnly.Parse(suggested), PublicationSchedule.SuggestedRunTime(Bank(bankCode), DateOnly.Parse(date), TimeZoneInfo.Utc));
+
+    private static BankModuleDefinition Bank(string code) => code switch
+    {
+        "MNB" => new MnbImporter(new MultiCountryFxImporter.MnbClient.MNBArfolyamServiceSoapClient()).ModuleDefinition,
+        "ECB" => new EcbImporter(new HttpClient()).ModuleDefinition,
+        _ => new BnrImporter(new HttpClient()).ModuleDefinition
+    };
+}
+
 public class BankProbeTests
 {
     private static readonly BankModuleDefinition Bnr = new()

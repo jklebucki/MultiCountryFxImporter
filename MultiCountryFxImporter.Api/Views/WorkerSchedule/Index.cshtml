@@ -1,272 +1,266 @@
 @{
     ViewData["Title"] = "Worker Schedule";
 }
-@section Styles {
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" />
-}
 
-<div id="app">
-    <header class="mb-10">
-        <h1 class="text-4xl md:text-5xl font-semibold text-white mt-2">Worker Schedule</h1>
-        <p class="text-slate-300 mt-4 max-w-2xl">
-            Configure which companies the worker imports into which IFS environment, and at what local time.
-            The bank comes from the company profile (<a href="/companies" class="underline">Companies</a>).
-            Changes are saved to a JSON file and picked up by the worker without restart.
+<div id="app" v-cloak>
+    <header class="mb-8">
+        <h1 class="text-4xl md:text-5xl font-semibold text-white">Worker Schedule</h1>
+        <p class="text-slate-300 mt-3 max-w-3xl">
+            Choose which <strong>company + IFS environment</strong> pairs the worker imports every day and at what time.
+            The bank comes from the company (<a href="/companies" class="underline">Companies</a>). A new pair gets the bank's
+            publication time + {{ offsetMinutes }} min. Times are the server's local time
+            <span v-if="serverTimeZone" class="text-slate-200">({{ serverTimeZone }})</span>; changes are picked up by the worker within 30 seconds.
         </p>
     </header>
 
-        <section class="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-6 shadow-lg">
-            <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <div>
-                    <h2 class="text-xl font-semibold text-white">Environment Entries</h2>
-                    <p class="text-sm text-slate-300 mt-2">Add or remove environments. Empty environments are ignored.</p>
-                </div>
-                <button class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold transition" @@click="addEntry">
-                    Add Environment
-                </button>
-            </div>
-
-            <div class="mt-6 space-y-4">
-                <div v-for="(entry, index) in entries" :key="entry.id" class="grid gap-4 md:grid-cols-5 bg-slate-950/70 border border-slate-800 rounded-xl p-4">
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Environment</label>
-                        <select v-model="entry.environment" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-for="env in environments" :key="env" :value="env">{{ env }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Company</label>
-                        <select v-model="entry.company" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                            <option v-if="entry.company && !profileFor(entry.company)" :value="entry.company">{{ entry.company }} (no profile)</option>
-                            <option v-for="profile in profiles" :key="profile.company" :value="profile.company">{{ profile.company }}{{ profile.enabled ? "" : " (disabled)" }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Bank (from company)</label>
-                        <p class="mt-1 px-3 py-2 text-sm rounded-lg border border-slate-800 bg-slate-900/60"
-                           :class="profileFor(entry.company) ? 'text-slate-100' : 'text-amber-300'">
-                            {{ profileFor(entry.company) ? profileFor(entry.company).bankModule + " – " + bankName(profileFor(entry.company).bankModule) : "assign a bank on Companies" }}
-                        </p>
-                    </div>
-                    <div>
-                        <label class="text-xs uppercase text-slate-400">Run At (HH:mm:ss)</label>
-                        <input data-timepicker v-model="entry.runAtLocalTime" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-                    </div>
-                    <div class="flex items-end">
-                        <button class="w-full bg-rose-500 hover:bg-rose-400 text-white font-semibold py-2 rounded-lg transition" @@click="removeEntry(index)">
-                            Remove
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div class="mt-6 flex flex-col gap-3 md:flex-row md:items-center">
-                <button class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition" @@click="save">
-                    Save Schedule
-                </button>
-                <button class="px-5 py-2 rounded-lg border border-slate-600 text-slate-200 text-sm hover:bg-slate-800/50 transition" @@click="reload">
-                    Reload from File
-                </button>
-                <span class="text-sm text-slate-400" v-if="lastSaved">Last saved: {{ lastSaved }}</span>
-            </div>
-        </section>
-
-        <section class="mt-8 bg-slate-950/70 border border-slate-800 rounded-2xl p-6">
-            <h2 class="text-xl font-semibold text-white">Response Details</h2>
-            <div v-if="result" class="mt-4 space-y-3">
-                <p class="text-sm text-slate-300"><span class="text-slate-400">Status:</span> {{ result.status }}</p>
-                <pre class="bg-slate-900 rounded-lg p-3 text-xs text-slate-200 overflow-auto">{{ result.body }}</pre>
-            </div>
-            <div v-else class="mt-4 text-sm text-slate-400">
-                Save or reload to see response details.
-            </div>
-        </section>
+    <div v-if="errors.length" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">
+        <p class="font-semibold mb-1">Not saved:</p>
+        <p v-for="error in errors" :key="error">{{ error }}</p>
     </div>
+    <div v-if="savedAt" class="mb-6 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">
+        Saved {{ savedAt }}: {{ scheduledCount }} scheduled import(s).
+    </div>
+
+    <div v-if="!loading && companies.length === 0" class="rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+        No companies yet. Assign a bank to a company on the <a href="/companies" class="underline">Companies</a> page first.
+    </div>
+
+    <section v-if="companies.length" class="rounded-2xl border border-slate-700/60 bg-slate-900/70 overflow-x-auto">
+        <table class="min-w-full text-sm">
+            <thead class="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-800">
+                <tr>
+                    <th class="px-4 py-3 min-w-[14rem]">Company / bank</th>
+                    <th v-for="env in environments" :key="env.code" class="px-4 py-3 min-w-[11rem]">
+                        {{ env.code }}
+                        <span v-if="env.isProduction" class="ml-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-200 normal-case">production</span>
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="company in companies" :key="company.company" class="border-b border-slate-800/60 align-top"
+                    :class="company.enabled ? '' : 'opacity-60'">
+                    <td class="px-4 py-3">
+                        <p class="font-semibold text-white">{{ company.company }}
+                            <span v-if="!company.enabled" class="ml-1 text-xs font-normal text-amber-300">disabled</span>
+                        </p>
+                        <p class="text-xs text-slate-400" v-if="company.displayName && company.displayName !== company.company">{{ company.displayName }}</p>
+                        <p class="mt-1 text-xs text-slate-300">
+                            {{ company.bankModule }}
+                            <template v-if="bank(company.bankModule)">
+                                publishes ~{{ bank(company.bankModule).publicationTime }}
+                                <span class="text-slate-500">{{ bank(company.bankModule).publicationTimeZoneId }}</span>
+                                <span v-if="bank(company.bankModule).serverPublicationTime !== bank(company.bankModule).publicationTime">
+                                    = {{ bank(company.bankModule).serverPublicationTime }} server time
+                                </span>
+                            </template>
+                        </p>
+                    </td>
+                    <td v-for="env in environments" :key="env.code" class="px-4 py-3">
+                        <template v-if="allowed(company, env.code)">
+                            <label class="inline-flex items-center gap-2 cursor-pointer text-slate-200">
+                                <input type="checkbox" class="accent-emerald-500 h-4 w-4"
+                                       :checked="cell(company.company, env.code).scheduled"
+                                       @@change="toggle(company, env.code, $event.target.checked)" />
+                                <span class="text-xs">{{ cell(company.company, env.code).scheduled ? "daily at" : "off" }}</span>
+                            </label>
+                            <div v-if="cell(company.company, env.code).scheduled" class="mt-2 space-y-1">
+                                <input type="time" step="60" v-model="cell(company.company, env.code).time"
+                                       class="w-28 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-sm" />
+                                <p v-if="isBeforePublication(company, env.code)" class="text-[11px] text-amber-300">
+                                    before {{ company.bankModule }} publishes ({{ bank(company.bankModule).serverPublicationTime }}) – yesterday's rates
+                                </p>
+                                <button v-if="suggested(company) && cell(company.company, env.code).time !== suggested(company)"
+                                        class="text-[11px] text-sky-300 hover:text-sky-200 underline"
+                                        @@click="cell(company.company, env.code).time = suggested(company)">
+                                    use suggested {{ suggested(company) }}
+                                </button>
+                            </div>
+                        </template>
+                        <span v-else class="text-xs text-slate-600" :title="`${company.company} is not enabled for ${env.code} (Companies page)`">not allowed</span>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section v-if="orphans.length" class="mt-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+        <p class="font-semibold mb-2">Entries that no longer match a company or an enabled environment (saving will fail until removed):</p>
+        <div v-for="(entry, index) in orphans" :key="entry.environment + entry.company" class="flex items-center gap-3 mb-1">
+            <span>{{ entry.company }} · {{ entry.environment }} · {{ entry.runAtLocalTime }}</span>
+            <button class="text-xs underline" @@click="orphans.splice(index, 1)">remove</button>
+        </div>
+    </section>
+
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+        <button class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition disabled:opacity-50"
+                :disabled="saving || loading" @@click="save">{{ saving ? "Saving…" : "Save schedule" }}</button>
+        <button class="px-5 py-2 rounded-lg border border-slate-600 text-slate-200 text-sm hover:bg-slate-800/50 transition" @@click="load">
+            Discard changes
+        </button>
+        <response-viewer :response="lastResponse"></response-viewer>
+        <span class="text-sm text-slate-400">{{ scheduledCount }} pair(s) scheduled</span>
+    </div>
+</div>
 
 @section Scripts {
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script>
         const { createApp } = Vue;
         createApp({
             data() {
                 return {
+                    fx: window.fxUi,
+                    companies: [],
                     environments: [],
-                    bankModules: [],
-                    profiles: [],
-                    entries: [],
-                    result: null,
-                    lastSaved: null
+                    banks: [],
+                    cells: {},
+                    orphans: [],
+                    serverTimeZone: "",
+                    lastResponse: null,
+                    offsetMinutes: 10,
+                    errors: [],
+                    savedAt: null,
+                    loading: true,
+                    saving: false
                 };
             },
+            computed: {
+                scheduledCount() {
+                    return Object.values(this.cells).filter(cell => cell.scheduled).length;
+                }
+            },
             async mounted() {
-                await this.loadImportOptions();
-                await this.reload();
-                this.$nextTick(() => {
-                    this.initTimePickers();
-                });
+                await this.load();
             },
             methods: {
-                async loadImportOptions() {
+                key(company, env) {
+                    return `${company}|${env}`.toUpperCase();
+                },
+                // Read-only lookup (safe during render); cells are created by toggle() and load().
+                cell(company, env) {
+                    return this.cells[this.key(company, env)] || { scheduled: false, time: "" };
+                },
+                ensureCell(company, env) {
+                    const key = this.key(company, env);
+                    if (!this.cells[key]) {
+                        this.cells[key] = { scheduled: false, time: "" };
+                    }
+                    return this.cells[key];
+                },
+                bank(code) {
+                    return this.banks.find(bank => bank.code === code) || null;
+                },
+                suggested(company) {
+                    const bank = this.bank(company.bankModule);
+                    return bank ? bank.suggestedRunAtLocalTime.substring(0, 5) : "";
+                },
+                allowed(company, env) {
+                    return !company.environments || company.environments.length === 0
+                        || company.environments.some(code => code.toUpperCase() === env.toUpperCase());
+                },
+                isBeforePublication(company, env) {
+                    const bank = this.bank(company.bankModule);
+                    const time = this.cell(company.company, env).time;
+                    return !!bank && !!time && time < bank.serverPublicationTime;
+                },
+                toggle(company, env, checked) {
+                    const cell = this.ensureCell(company.company, env);
+                    cell.scheduled = checked;
+                    if (checked && !cell.time) {
+                        cell.time = this.suggested(company) || "12:00";
+                    }
+                },
+                async load() {
+                    this.loading = true;
+                    this.errors = [];
+                    this.savedAt = null;
                     try {
-                        const response = await fetch("/api/import-options");
-                        if (!response.ok) {
+                        const [optionsResponse, scheduleResponse] = await Promise.all([
+                            fetch("/api/import-options"),
+                            fetch("/api/worker-schedule")
+                        ]);
+                        const options = await this.fx.readJson(optionsResponse);
+                        const file = await this.fx.readJson(scheduleResponse);
+                        this.lastResponse = this.fx.toRecord(scheduleResponse, "GET");
+                        if (!optionsResponse.ok || !scheduleResponse.ok) {
+                            this.errors = [this.fx.errorText(optionsResponse.ok ? file : options, optionsResponse.ok ? scheduleResponse : optionsResponse)];
                             return;
                         }
 
-                        const payload = await response.json();
-                        // Deduplicate environments
-                        const environments = Array.isArray(payload.availableEnvironments) && payload.availableEnvironments.length > 0
-                            ? [...new Set(payload.availableEnvironments)]
-                            : ["TEST"];
-                        // Deduplicate bank modules by code
-                        let bankModules = Array.isArray(payload.availableBankModules) && payload.availableBankModules.length > 0
-                            ? payload.availableBankModules
-                            : [{ code: "MNB", displayName: "Magyar Nemzeti Bank" }];
-                        const seenCodes = new Set();
-                        bankModules = bankModules.filter(module => {
-                            if (seenCodes.has(module.code)) return false;
-                            seenCodes.add(module.code);
-                            return true;
-                        });
+                        this.banks = options.availableBankModules || [];
+                        this.environments = options.ifsEnvironments || [];
+                        this.serverTimeZone = options.serverTimeZone || "";
+                        this.offsetMinutes = options.scheduleOffsetMinutes || 10;
+                        this.companies = (file.companyProfiles || [])
+                            .slice()
+                            .sort((a, b) => a.company.localeCompare(b.company));
 
-                        this.environments = environments;
-                        this.bankModules = bankModules;
-                        this.profiles = Array.isArray(payload.companyProfiles) ? payload.companyProfiles : [];
-                    } catch {
-                        if (this.environments.length === 0) {
-                            this.environments = ["TEST"];
-                        }
-                        if (this.bankModules.length === 0) {
-                            this.bankModules = [{ code: "MNB", displayName: "Magyar Nemzeti Bank" }];
-                        }
-                    }
-                },
-                formatApiBody(body, response) {
-                    if (!body) {
-                        return "<empty>";
-                    }
-                    const contentType = response.headers.get("content-type") || "";
-                    const looksJson = contentType.includes("application/json") || body.trim().startsWith("{") || body.trim().startsWith("[");
-                    if (!looksJson) {
-                        return body;
-                    }
-                    try {
-                        const parsed = JSON.parse(body);
-                        return JSON.stringify(parsed, null, 2);
-                    } catch {
-                        return body;
-                    }
-                },
-                initTimePickers() {
-                    const elements = document.querySelectorAll("[data-timepicker]");
-                    elements.forEach(element => {
-                        if (element._flatpickr) {
-                            return;
-                        }
-                        flatpickr(element, {
-                            enableTime: true,
-                            noCalendar: true,
-                            time_24hr: true,
-                            enableSeconds: true,
-                            dateFormat: "H:i:S",
-                            allowInput: true
-                        });
-                    });
-                },
-                normalizeTime(value) {
-                    if (!value) {
-                        return "";
-                    }
-                    if (/^\d{2}:\d{2}:\d{2}$/.test(value)) {
-                        return value;
-                    }
-                    if (/^\d{2}:\d{2}$/.test(value)) {
-                        return `${value}:00`;
-                    }
-                    return value;
-                },
-                profileFor(company) {
-                    return this.profiles.find(profile => profile.company === (company || "").toUpperCase()) || null;
-                },
-                bankName(code) {
-                    return this.bankModules.find(module => module.code === code)?.displayName || "";
-                },
-                generateId() {
-                    if (window.crypto && typeof window.crypto.randomUUID === "function") {
-                        return window.crypto.randomUUID();
-                    }
-                    return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-                },
-                addEntry() {
-                    const defaultEnvironment = this.environments[0] || "TEST";
-                    const defaultCompany = this.profiles.find(profile => profile.enabled)?.company || "";
-                    this.entries.push({
-                        id: this.generateId(),
-                        environment: defaultEnvironment,
-                        company: defaultCompany,
-                        runAtLocalTime: "02:00:00"
-                    });
-                    this.$nextTick(() => {
-                        this.initTimePickers();
-                    });
-                },
-                removeEntry(index) {
-                    this.entries.splice(index, 1);
-                },
-                async reload() {
-                    this.result = { status: "Loading...", body: "Fetching schedule..." };
-                    try {
-                        const response = await fetch("/api/worker-schedule");
-                        const raw = await response.text();
-                        const body = this.formatApiBody(raw, response);
-                        this.result = { status: response.status, body: body || "<empty>" };
-                        if (response.ok) {
-                            const parsed = JSON.parse(raw || "{}");
-                            const list = parsed.workerSchedule?.environments ?? [];
-                            this.entries = list.map(entry => ({
-                                id: this.generateId(),
-                                environment: entry.environment ?? (this.environments[0] || "TEST"),
-                                company: entry.company ?? "",
-                                runAtLocalTime: entry.runAtLocalTime ?? "02:00:00"
-                            }));
-                            this.$nextTick(() => {
-                                this.initTimePickers();
-                            });
+                        this.cells = {};
+                        this.orphans = [];
+                        for (const entry of file.workerSchedule?.environments || []) {
+                            const company = this.companies.find(item => item.company === (entry.company || "").toUpperCase());
+                            const env = this.environments.find(item => item.code === (entry.environment || "").toUpperCase());
+                            const time = (entry.runAtLocalTime || "").substring(0, 5);
+                            if (company && env && this.allowed(company, env.code)) {
+                                const cell = this.ensureCell(company.company, env.code);
+                                cell.scheduled = true;
+                                cell.time = time;
+                            } else {
+                                this.orphans.push({ ...entry });
+                            }
                         }
                     } catch (error) {
-                        this.result = { status: "Error", body: error.toString() };
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.loading = false;
                     }
                 },
                 async save() {
-                    const payload = {
-                        workerSchedule: {
-                            environments: this.entries.map(entry => ({
-                                environment: entry.environment,
-                                company: entry.company,
-                                runAtLocalTime: this.normalizeTime(entry.runAtLocalTime)
-                            }))
+                    this.saving = true;
+                    this.errors = [];
+                    this.savedAt = null;
+                    const entries = [];
+                    for (const company of this.companies) {
+                        for (const env of this.environments) {
+                            const cell = this.cells[this.key(company.company, env.code)];
+                            if (cell && cell.scheduled && this.allowed(company, env.code)) {
+                                entries.push({
+                                    environment: env.code,
+                                    company: company.company,
+                                    runAtLocalTime: cell.time && cell.time.length === 5 ? `${cell.time}:00` : cell.time
+                                });
+                            }
                         }
-                    };
+                    }
+                    entries.push(...this.orphans.map(entry => ({
+                        environment: entry.environment,
+                        company: entry.company,
+                        runAtLocalTime: entry.runAtLocalTime
+                    })));
 
-                    this.result = { status: "Saving...", body: JSON.stringify(payload, null, 2) };
                     try {
                         const response = await fetch("/api/worker-schedule", {
                             method: "PUT",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify(payload)
+                            body: JSON.stringify({ workerSchedule: { environments: entries } })
                         });
-                        const raw = await response.text();
-                        const body = this.formatApiBody(raw, response);
-                        this.result = { status: response.status, body: body || "<empty>" };
-                        if (response.ok) {
-                            this.lastSaved = new Date().toLocaleString();
+                        const body = await this.fx.readJson(response);
+                        const record = this.fx.toRecord(response, "PUT");
+                        this.lastResponse = record;
+                        if (!response.ok) {
+                            this.errors = Array.isArray(body?.errors) ? body.errors : [this.fx.errorText(body, response)];
+                            return;
                         }
+                        await this.load();
+                        this.lastResponse = record;
+                        this.savedAt = new Date().toLocaleString();
                     } catch (error) {
-                        this.result = { status: "Error", body: error.toString() };
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.saving = false;
                     }
                 }
             }
-        }).mount("#app");
+        }).component("response-viewer", window.fxUi.ResponseViewer).mount("#app");
     </script>
 }

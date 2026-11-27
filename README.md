@@ -99,6 +99,14 @@ conversion factor, the rate is rescaled to the IFS factor. Every run is recorded
 Files without `companyProfiles` are migrated automatically: one profile per company found in the schedule, using the old
 per-entry `bankModule` (missing = `MNB`). The profiles are written on the next save (previous file kept as `*.bak`).
 
+## Worker Schedule
+
+The Worker Schedule page is a **company × IFS environment** matrix: tick a pair to import it once a day and set the
+time (server local time, shown on the page). A newly ticked pair gets the bank's publication time converted to the server
+time zone + 10 minutes (MNB 12:00 Budapest, ECB 16:00 Frankfurt, BNR 13:00 Bucharest → e.g. 12:10 / 16:10 / 12:10 on a
+server in Poland; earlier on a UTC server). Times before the bank's publication are flagged, because the worker would then
+import the previous day's rates. Only environments allowed for the company are offered.
+
 ## API
 
 All endpoints require sign-in; imports and configuration changes require the `Admin` or `PowerAdmin` role.
