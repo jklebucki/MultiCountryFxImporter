@@ -1,16 +1,74 @@
 {
+  "ifsEnvironments": [
+    {
+      "code": "PROD",
+      "displayName": "PROD",
+      "description": null,
+      "isProduction": true,
+      "isDefault": false,
+      "enabled": true
+    },
+    {
+      "code": "TEST",
+      "displayName": "TEST",
+      "description": null,
+      "isProduction": false,
+      "isDefault": true,
+      "enabled": true
+    },
+    {
+      "code": "SZKOL",
+      "displayName": "SZKOL",
+      "description": null,
+      "isProduction": false,
+      "isDefault": false,
+      "enabled": true
+    }
+  ],
+  "companyProfiles": [
+    {
+      "company": "KFT",
+      "displayName": "KFT",
+      "bankModule": "MNB",
+      "refCurrencyCode": null,
+      "currencyType": "1",
+      "defaultDirectCurrencyRateRound": 4,
+      "cTableNo": null,
+      "validFromPolicy": "SameDay",
+      "environments": [
+        "PROD",
+        "TEST",
+        "SZKOL"
+      ],
+      "enabled": true
+    },
+    {
+      "company": "BEL",
+      "displayName": "BEL",
+      "bankModule": "ECB",
+      "refCurrencyCode": null,
+      "currencyType": "1",
+      "defaultDirectCurrencyRateRound": 4,
+      "cTableNo": null,
+      "validFromPolicy": "SameDay",
+      "environments": [
+        "PROD",
+        "TEST",
+        "SZKOL"
+      ],
+      "enabled": true
+    }
+  ],
   "workerSchedule": {
     "environments": [
       {
         "environment": "TEST",
         "company": "KFT",
-        "bankModule": "MNB",
         "runAtLocalTime": "12:05:00"
       },
       {
         "environment": "SZKOL",
         "company": "KFT",
-        "bankModule": "MNB",
         "runAtLocalTime": "12:07:00"
       }
     ]
