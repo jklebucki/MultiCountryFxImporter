@@ -122,7 +122,6 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
 
         result.CompanyDisplayName = profile.DisplayName;
         result.BankModule = profile.BankModule;
-        result.ValidFromPolicy = profile.ValidFromPolicy;
 
         if (!profile.Enabled)
         {
@@ -356,7 +355,8 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
         {
             Currency = rate.Currency.ToUpperInvariant(),
             RateDate = rateDate,
-            ValidFrom = profile.ValidFromPolicy == ValidFromPolicy.NextDay ? rateDate.AddDays(1) : rateDate,
+            // The rate date is sent as is; IFS applies its own rules for which rate is used when.
+            ValidFrom = rateDate,
             BankRate = rate.Rate,
             BankUnit = bankUnit,
             Rate = rateForIfs,

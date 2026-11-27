@@ -55,7 +55,6 @@ public class ImportOptionsController : ControllerBase
             defaultBankModule,
             modules,
             config.CompanyProfiles,
-            Enum.GetNames<ValidFromPolicy>(),
             CurrencyRatesImportService.MaxRangeDays,
             serverZone.Id,
             (int)PublicationSchedule.SuggestionOffset.TotalMinutes));
@@ -69,7 +68,6 @@ public sealed record ImportOptionsResponse(
     string DefaultBankModule,
     IReadOnlyList<ImportBankModuleOption> AvailableBankModules,
     IReadOnlyList<CompanyImportProfile> CompanyProfiles,
-    IReadOnlyList<string> ValidFromPolicies,
     int MaxRangeDays,
     string ServerTimeZone,
     int ScheduleOffsetMinutes);

@@ -98,12 +98,12 @@ Every IFS company has exactly one import profile (stored in the importer databas
 | `refCurrencyCode` | Optional; defaults to the bank currency (`HUF`, `EUR`, `RON`) |
 | `currencyType`, `cTableNo` | IFS currency type and table (table defaults to the bank code) |
 | `defaultDirectCurrencyRateRound` | Decimals when IFS has none for a currency; empty = bank default (MNB 2, ECB 5, BNR 4 – the precision each bank publishes) |
-| `validFromPolicy` | `SameDay` (rate of D valid from D) or `NextDay` (rate published on D valid from D+1; required for Romania, see `docs/plan-bnr-dashboard-company-profiles.md` §11) |
 | `environments` | Allowed IFS environments (empty = all) |
 | `enabled` | Disabled companies are not imported |
 
 Manual imports and the worker use the same pipeline (`CurrencyRatesImportService`): profile → IFS company currencies →
-bank rates → IFS `import-single`. When the bank quotes a currency per N units (e.g. HUF per 100) and IFS uses a different
+bank rates → IFS `import-single`. The bank's rate date is sent as `validFrom` unchanged – no date shifting; IFS applies its
+own accounting rules for which rate is used on which date. When the bank quotes a currency per N units (e.g. HUF per 100) and IFS uses a different
 conversion factor, the rate is rescaled to the IFS factor. Every run is recorded in `import-history.db` (SQLite, next to
 `importer.db`).
 

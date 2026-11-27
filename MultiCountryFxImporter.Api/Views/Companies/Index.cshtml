@@ -73,14 +73,7 @@
                     <p class="mt-1 text-[11px] text-slate-500">Used when IFS has no decimals for a currency. Empty = {{ profile.bankModule }} default ({{ bankDecimals(profile.bankModule) }}).</p>
                 </div>
 
-                <div class="md:col-span-2">
-                    <label class="text-xs uppercase text-slate-400">Valid from in IFS</label>
-                    <select v-model="profile.validFromPolicy" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-                        <option value="SameDay">Rate date (rate of day D valid from D)</option>
-                        <option value="NextDay">Next day (rate published on D valid from D+1, e.g. BNR / Romania)</option>
-                    </select>
-                </div>
-                <div class="md:col-span-2">
+                <div class="md:col-span-4">
                     <label class="text-xs uppercase text-slate-400">Allowed IFS environments</label>
                     <div class="mt-2 flex flex-wrap gap-2">
                         <label v-for="env in environments" :key="env"
@@ -156,7 +149,6 @@
                         currencyType: profile.currencyType || "1",
                         defaultDirectCurrencyRateRound: profile.defaultDirectCurrencyRateRound ?? "",
                         cTableNo: profile.cTableNo || "",
-                        validFromPolicy: profile.validFromPolicy || "SameDay",
                         environments: (profile.environments || []).map(env => this.environments.find(known => known.toUpperCase() === env.toUpperCase()) || env),
                         enabled: profile.enabled !== false
                     };
@@ -226,7 +218,6 @@
                             ? null
                             : Number(profile.defaultDirectCurrencyRateRound),
                         cTableNo: profile.cTableNo.trim() || null,
-                        validFromPolicy: profile.validFromPolicy,
                         environments: profile.environments,
                         enabled: profile.enabled
                     }));

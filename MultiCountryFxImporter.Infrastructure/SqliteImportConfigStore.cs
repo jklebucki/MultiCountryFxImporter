@@ -207,8 +207,7 @@ public sealed class SqliteImportConfigStore : IImportConfigStore
         }
 
         await using (var command = Command(connection, transaction, """
-            SELECT company, display_name, bank_module, ref_currency_code, currency_type, default_rate_round, ctable_no,
-                   valid_from_policy, enabled
+            SELECT company, display_name, bank_module, ref_currency_code, currency_type, default_rate_round, ctable_no, enabled
             FROM company_profiles ORDER BY sort_order, company;
             """))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -225,8 +224,7 @@ public sealed class SqliteImportConfigStore : IImportConfigStore
                     CurrencyType = reader.GetString(4),
                     DefaultDirectCurrencyRateRound = reader.IsDBNull(5) ? null : reader.GetInt32(5),
                     CTableNo = NullableString(reader, 6),
-                    ValidFromPolicy = Enum.TryParse<ValidFromPolicy>(reader.GetString(7), out var policy) ? policy : ValidFromPolicy.SameDay,
-                    Enabled = reader.GetInt64(8) != 0,
+                    Enabled = reader.GetInt64(7) != 0,
                     Environments = profileEnvironments.TryGetValue(company, out var environments) ? environments : new List<string>()
                 });
             }
@@ -296,8 +294,8 @@ public sealed class SqliteImportConfigStore : IImportConfigStore
         {
             await using (var command = Command(connection, transaction, """
                 INSERT INTO company_profiles (company, sort_order, display_name, bank_module, ref_currency_code, currency_type,
-                    default_rate_round, ctable_no, valid_from_policy, enabled)
-                VALUES ($company, $order, $name, $bank, $ref, $type, $round, $table, $policy, $enabled);
+                    default_rate_round, ctable_no, enabled)
+                VALUES ($company, $order, $name, $bank, $ref, $type, $round, $table, $enabled);
                 """))
             {
                 command.Parameters.AddWithValue("$company", profile.Company);
@@ -308,7 +306,6 @@ public sealed class SqliteImportConfigStore : IImportConfigStore
                 command.Parameters.AddWithValue("$type", profile.CurrencyType);
                 command.Parameters.AddWithValue("$round", ImporterDatabase.Db(profile.DefaultDirectCurrencyRateRound));
                 command.Parameters.AddWithValue("$table", ImporterDatabase.Db(profile.CTableNo));
-                command.Parameters.AddWithValue("$policy", profile.ValidFromPolicy.ToString());
                 command.Parameters.AddWithValue("$enabled", profile.Enabled ? 1 : 0);
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }

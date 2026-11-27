@@ -94,14 +94,13 @@ public class ImportConfigStoreTests
             {
                 Company = " srl ",
                 BankModule = "bnr",
-                ValidFromPolicy = ValidFromPolicy.NextDay,
                 RefCurrencyCode = " ",
                 Environments = new List<string> { "TEST", "test", " " }
             }
         }, CancellationToken.None);
 
         var json = await File.ReadAllTextAsync(path);
-        Assert.Contains("\"validFromPolicy\": \"NextDay\"", json);
+        Assert.Contains("\"bankModule\": \"BNR\"", json);
 
         var file = await store.ReadAsync(CancellationToken.None);
         var profile = Assert.Single(file.CompanyProfiles);
@@ -334,7 +333,6 @@ public class SqliteImportConfigStoreTests
         Assert.Equal("http://legacy:5144/", file.IfsEnvironments[1].Connection.BaseUrl); // filled from appsettings
         Assert.Equal("TEST", file.GetDefaultEnvironment()!.Code);
         var srl = file.CompanyProfiles.Single(profile => profile.Company == "SRL");
-        Assert.Equal(ValidFromPolicy.NextDay, srl.ValidFromPolicy);
         Assert.Equal("RON", srl.RefCurrencyCode);
         Assert.Null(srl.DefaultDirectCurrencyRateRound);
         Assert.Equal(new[] { "TEST" }, srl.Environments);
@@ -344,6 +342,33 @@ public class SqliteImportConfigStoreTests
         // The JSON file is no longer used after the import.
         await File.WriteAllTextAsync(dir.Combine("worker-schedule.json"), """{ "workerSchedule": { "environments": [] } }""");
         Assert.Equal(2, (await ApiStore(dir).ReadAsync(CancellationToken.None)).WorkerSchedule.Environments.Count);
+    }
+
+    [Fact]
+    public async Task DatabaseFromEarlierVersion_DropsValidFromPolicyColumn()
+    {
+        using var dir = new TempDirectory();
+        var path = dir.Combine("importer.db");
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            await connection.OpenAsync();
+            await using var create = connection.CreateCommand();
+            create.CommandText = """
+                CREATE TABLE config_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO config_meta VALUES ('config_initialized', 'earlier version');
+                CREATE TABLE company_profiles (company TEXT PRIMARY KEY COLLATE NOCASE, sort_order INTEGER NOT NULL, display_name TEXT NOT NULL,
+                    bank_module TEXT NOT NULL, ref_currency_code TEXT NULL, currency_type TEXT NOT NULL, default_rate_round INTEGER NULL,
+                    ctable_no TEXT NULL, valid_from_policy TEXT NOT NULL, enabled INTEGER NOT NULL);
+                INSERT INTO company_profiles VALUES ('SRL', 0, 'SRL', 'BNR', NULL, '1', NULL, NULL, 'NextDay', 1);
+                """;
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var store = new SqliteImportConfigStore(path, allowInitialize: true);
+        Assert.Equal("SRL", Assert.Single((await store.ReadAsync(CancellationToken.None)).CompanyProfiles).Company);
+
+        await store.SaveProfilesAsync(new[] { new CompanyImportProfile { Company = "SRL", BankModule = "BNR" }, new CompanyImportProfile { Company = "KFT", BankModule = "MNB" } }, CancellationToken.None);
+        Assert.Equal(2, (await store.ReadAsync(CancellationToken.None)).CompanyProfiles.Count);
     }
 
     [Fact]

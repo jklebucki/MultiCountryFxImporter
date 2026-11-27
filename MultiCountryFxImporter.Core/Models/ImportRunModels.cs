@@ -62,7 +62,6 @@ public sealed class ImportRunResult
     public string BankModule { get; set; } = string.Empty;
     public string BankDisplayName { get; set; } = string.Empty;
     public string RefCurrencyCode { get; set; } = string.Empty;
-    public ValidFromPolicy ValidFromPolicy { get; set; }
     public ImportMode Mode { get; set; }
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }

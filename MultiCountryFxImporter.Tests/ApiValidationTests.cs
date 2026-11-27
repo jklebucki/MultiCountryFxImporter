@@ -63,11 +63,11 @@ public class ControllerValidationTests
         var result = await controller.Put(new List<CompanyImportProfile>
         {
             new() { Company = "KFT", BankModule = "MNB" },
-            new() { Company = "SRL", BankModule = "BNR", RefCurrencyCode = "RON", ValidFromPolicy = ValidFromPolicy.NextDay, Environments = new() { "test" } }
+            new() { Company = "SRL", BankModule = "BNR", RefCurrencyCode = "RON", Environments = new() { "test" } }
         }, CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result);
-        Assert.Equal(ValidFromPolicy.NextDay, _config.File.CompanyProfiles.Single(profile => profile.Company == "SRL").ValidFromPolicy);
+        Assert.Equal("RON", _config.File.CompanyProfiles.Single(profile => profile.Company == "SRL").RefCurrencyCode);
     }
 
     [Fact]

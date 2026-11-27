@@ -137,7 +137,7 @@
                                 <span class="ml-2 text-xs text-slate-400">{{ fx.formatDateTime(run.startedAtUtc) }} · {{ run.trigger }}</span>
                                 <p class="text-xs text-slate-400 mt-0.5">
                                     {{ run.successfulRates }}/{{ run.totalRates }} rates<span v-if="run.alreadyExistingRates"> ({{ run.alreadyExistingRates }} already in IFS)</span>
-                                    <span v-if="run.validFromDates.length"> · valid from {{ run.validFromDates.join(", ") }}</span>
+                                    <span v-if="run.validFromDates.length"> · rate date {{ run.validFromDates.join(", ") }}</span>
                                     <span v-if="run.status === 'Failed' || run.status === 'NoData'"> · {{ run.message }}</span>
                                 </p>
                             </div>

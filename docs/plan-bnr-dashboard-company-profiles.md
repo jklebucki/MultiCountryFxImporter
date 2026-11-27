@@ -101,7 +101,7 @@ Zasady:
 - **Jedna spółka → jeden bank.** Bank zawsze wynika z profilu. `bankModule` w wpisie harmonogramu staje się przestarzały: przy odczycie jest ignorowany (lub, przy niezgodności z profilem, zgłaszany jako błąd walidacji), a przy zapisie usuwany.
 - Brak profilu = **błąd** („Spółka X nie ma przypisanego banku”), a nie ciche użycie MNB.
 - `refCurrencyCode`, `cTableNo` i zaokrąglenie mają wartości domyślne z `BankModuleDefinition`, a profil może je nadpisać.
-- `validFromPolicy`: `SameDay` (data kursu = `ValidFrom`, jak dziś) albo `NextDay` (kurs opublikowany w dniu D obowiązuje w IFS od D+1 **kalendarzowo**, więc piątkowy kurs obejmuje sobotę–poniedziałek). Dla SRL obowiązuje `NextDay`, zob. pkt 11.
+- ~~`validFromPolicy`~~ – **usunięte (decyzja 2026-11-27):** data kursu idzie do IFS bez przesunięć; IFS stosuje własne reguły księgowe dat.
 - **Migracja:** przy pierwszym odczycie, gdy `companyProfiles` nie istnieje, profile powstają z unikalnych par `company + bankModule` z obecnego harmonogramu i z wartości `CurrencyRatesImport`/`Worker`. Dla obecnego KFT nic się nie zmienia w działaniu.
 
 Nowe typy w `Core/Models`: `CompanyImportProfile`, `ValidFromPolicy`. `WorkerScheduleFile` dostaje `CompanyProfiles`.
@@ -191,7 +191,7 @@ Etap 1 można wdrożyć od razu i niezależnie (po dodaniu do `import-options` B
 ## 9. Do decyzji przed etapem 2 / 6
 
 1. ✅ **Kod spółki: `SRL`.** Do potwierdzenia: środowiska i czy endpoint `currency-codes` zwraca dla niej waluty. Pierwotne pytanie: **Kod spółki SRL w IFS** i środowiska, w których ma działać (czy SRL jest już w TEST/SZKOL?). Czy endpoint `currency-codes/{env}?company=…` zwraca dla niej listę walut z `convFactor`?
-2. ✅ **`ValidFrom` dla SRL: od D+1 (`NextDay`)**, zob. pkt 11. Pierwotne pytanie: **`ValidFrom` dla SRL:** czy kurs BNR z dnia D ma obowiązywać w IFS od D, czy od następnego dnia roboczego? W rumuńskiej praktyce VAT stosuje się „ostatni kurs ogłoszony przez BNR przed datą wymagalności”. Decyzję potwierdza księgowość RO.
+2. ✅ **`ValidFrom` = data kursu, bez przesunięć** (decyzja 2026-11-27, zastępuje wcześniejsze D+1), zob. pkt 11. Pierwotne pytanie: **`ValidFrom` dla SRL:** czy kurs BNR z dnia D ma obowiązywać w IFS od D, czy od następnego dnia roboczego? W rumuńskiej praktyce VAT stosuje się „ostatni kurs ogłoszony przez BNR przed datą wymagalności”. Decyzję potwierdza księgowość RO.
 3. **Typ kursu (`CurrencyType`) i `cTableNo`** w IFS dla SRL: czy też `1` / `BNR`?
 4. **Godzina harmonogramu SRL:** po 12:15 czasu PL (publikacja BNR ok. 12:00 PL). Proponuję 12:30.
 5. **Endpointy CSV (`/api/FxRate/csv*`):** usunąć z backendu (rekomendacja) czy tylko z UI?
@@ -205,6 +205,10 @@ Etap 1 można wdrożyć od razu i niezależnie (po dodaniu do `import-options` B
 - **Rumuńskie święta:** import „na dzień” bez publikacji zwraca czytelny komunikat z datą ostatniej publikacji, a nie ogólne „No matching rates”.
 
 ## 11. Kiedy obowiązuje kurs BNR w Rumunii (ustalenia, 2026-11-27)
+
+> **Decyzja (2026-11-27, później): przesuwanie dat zostało usunięte.** Importer wysyła do IFS kurs z jego datą (`ValidFrom` = data
+> kursu BNR/MNB/ECB). IFS ma własne reguły, który kurs stosować do jakiej daty operacji. Poniższa analiza przepisów zostaje jako
+> materiał dla konfiguracji IFS. Kursy SRL zaimportowane wcześniej z przesunięciem D+1 (TEST, SZKOL) trzeba poprawić w IFS (pkt 12).
 
 Źródła przeczytane w oryginale:
 - **Codul fiscal** (Legea 227/2015) i **Norme metodologice** (HG 1/2016): wersja skonsolidowana na ANAF `Cod_fiscal_norme_2023.htm`, stan na Legea 204/2026 i HG 602/2025;
@@ -229,7 +233,7 @@ Etap 1 można wdrożyć od razu i niezależnie (po dodaniu do `import-options` B
   - albo osobny typ kursu (`CurrencyType`) do wyceny, importowany z `SameDay`;
   - albo kurs wyceny wprowadzać ręcznie.
 
-**Decyzja w systemie:** profil `SRL` → bank `BNR`, `validFromPolicy = NextDay`. Polityka `NextDay` przesuwa datę o dzień **kalendarzowy**, a nie o dzień roboczy, żeby transakcje weekendowe dostały kurs piątkowy.
+**Decyzja w systemie (nieaktualna – zob. notę na początku punktu):** profil `SRL` → bank `BNR`, `validFromPolicy = NextDay`. Polityka `NextDay` przesuwa datę o dzień **kalendarzowy**, a nie o dzień roboczy, żeby transakcje weekendowe dostały kurs piątkowy.
 - Rumuńskie święta nie wymagają obsługi: kurs obowiązuje w IFS, dopóki nie zastąpi go następny.
 - Przykład: kurs z poniedziałku przed świętem we wtorek obowiązuje od wtorku do dnia po kolejnej publikacji.
 

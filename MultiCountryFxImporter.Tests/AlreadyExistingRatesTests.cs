@@ -24,7 +24,7 @@ public class AlreadyExistingRatesTests
     public AlreadyExistingRatesTests()
     {
         _config.File.IfsEnvironments = FakeConfigStore.StandardEnvironments();
-        _config.File.CompanyProfiles.Add(new CompanyImportProfile { Company = "SRL", BankModule = "BNR", ValidFromPolicy = ValidFromPolicy.NextDay });
+        _config.File.CompanyProfiles.Add(new CompanyImportProfile { Company = "SRL", BankModule = "BNR" });
         _ifs.Currencies = new() { new() { CurrencyCode = "EUR", ConvFactor = 1 }, new() { CurrencyCode = "USD", ConvFactor = 1 }, new() { CurrencyCode = "CHF", ConvFactor = 100 } };
         _bnr.Rates = new()
         {

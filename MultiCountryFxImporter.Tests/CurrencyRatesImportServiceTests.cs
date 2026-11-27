@@ -25,7 +25,6 @@ public class CurrencyRatesImportServiceTests
             BankModule = "BNR",
             CurrencyType = "1",
             DefaultDirectCurrencyRateRound = 4,
-            ValidFromPolicy = ValidFromPolicy.NextDay,
             Environments = new List<string> { "TEST", "PROD" }
         });
         _config.File.CompanyProfiles.Add(new CompanyImportProfile { Company = "KFT", BankModule = "MNB" });
@@ -74,7 +73,7 @@ public class CurrencyRatesImportServiceTests
         Assert.Equal("TEST", environment);
         Assert.Equal("SRL", request.Company);
         Assert.Equal("1", request.CurrencyType);
-        Assert.Equal("2026-11-21", request.ValidFrom); // NextDay: Friday's rate is valid from Saturday
+        Assert.Equal("2026-11-20", request.ValidFrom); // the rate date as is – IFS applies its own date rules
         Assert.All(request.Rates, rate =>
         {
             Assert.Equal("RON", rate.RefCurrencyCode);
@@ -145,13 +144,13 @@ public class CurrencyRatesImportServiceTests
     }
 
     [Fact]
-    public async Task SameDayPolicy_UsesRateDate()
+    public async Task ValidFrom_IsAlwaysTheRateDate_NoShifting()
     {
-        _config.File.CompanyProfiles[0].ValidFromPolicy = ValidFromPolicy.SameDay;
+        var result = await RunAsync(request => request.Mode = ImportMode.Current);
 
-        await RunAsync();
-
-        Assert.Equal("2026-11-20", _ifs.ImportRequests.Single().Request.ValidFrom);
+        Assert.All(result.Rates, line => Assert.Equal(line.RateDate, line.ValidFrom));
+        Assert.Equal("2026-11-20", _ifs.ImportRequests.Single(item => item.Request.ValidFrom == "2026-11-20").Request.ValidFrom);
+        Assert.DoesNotContain(_ifs.ImportRequests, item => item.Request.ValidFrom == "2026-11-21");
     }
 
     [Fact]
@@ -208,7 +207,7 @@ public class CurrencyRatesImportServiceTests
         });
 
         Assert.Equal(2, _ifs.ImportRequests.Count);
-        Assert.Equal(new[] { "2026-11-20", "2026-11-21" }, _ifs.ImportRequests.Select(item => item.Request.ValidFrom));
+        Assert.Equal(new[] { "2026-11-19", "2026-11-20" }, _ifs.ImportRequests.Select(item => item.Request.ValidFrom));
         Assert.DoesNotContain(result.Rates, line => line.RateDate < Friday.AddDays(-1));
     }
 
@@ -259,14 +258,14 @@ public class CurrencyRatesImportServiceTests
     [Fact]
     public async Task IfsThrowsForOneOfTwoDates_IsPartialSuccess()
     {
-        _ifs.ImportBehaviour = request => request.ValidFrom == "2026-11-21"
+        _ifs.ImportBehaviour = request => request.ValidFrom == "2026-11-20"
             ? throw new HttpRequestException("timeout")
             : new CurrencyRatesImportResponse { TotalRates = request.Rates.Count, SuccessfulRates = request.Rates.Count };
 
         var result = await RunAsync(request => { request.Mode = ImportMode.Range; request.From = Friday.AddDays(-1); request.To = Friday; });
 
         Assert.Equal(ImportRunStatus.PartialSuccess, result.Status);
-        Assert.Equal("timeout", result.Dates.Single(date => date.ValidFrom == new DateOnly(2026, 11, 21)).Error);
+        Assert.Equal("timeout", result.Dates.Single(date => date.ValidFrom == new DateOnly(2026, 11, 20)).Error);
     }
 
     [Fact]

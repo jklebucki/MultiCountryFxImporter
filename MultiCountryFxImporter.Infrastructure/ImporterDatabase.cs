@@ -44,7 +44,6 @@ public static class ImporterDatabase
             currency_type TEXT NOT NULL,
             default_rate_round INTEGER NULL,
             ctable_no TEXT NULL,
-            valid_from_policy TEXT NOT NULL,
             enabled INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS company_profile_environments (
@@ -105,6 +104,7 @@ public static class ImporterDatabase
                 await using var command = connection.CreateCommand();
                 command.CommandText = Schema;
                 await command.ExecuteNonQueryAsync(cancellationToken);
+                await DropColumnIfExistsAsync(connection, "company_profiles", "valid_from_policy", cancellationToken);
                 lock (InitializedPaths)
                 {
                     InitializedPaths.Add(fullPath);
@@ -117,6 +117,22 @@ public static class ImporterDatabase
         }
 
         return connection;
+    }
+
+    /// <summary>Schema upgrades: columns of earlier versions that are no longer used.</summary>
+    private static async Task DropColumnIfExistsAsync(SqliteConnection connection, string table, string column, CancellationToken cancellationToken)
+    {
+        await using var check = connection.CreateCommand();
+        check.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = $column;";
+        check.Parameters.AddWithValue("$column", column);
+        if (Convert.ToInt64(await check.ExecuteScalarAsync(cancellationToken)) == 0)
+        {
+            return;
+        }
+
+        await using var drop = connection.CreateCommand();
+        drop.CommandText = $"ALTER TABLE {table} DROP COLUMN {column};";
+        await drop.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public static async Task<string?> GetMetaAsync(SqliteConnection connection, string key, SqliteTransaction? transaction, CancellationToken cancellationToken)
