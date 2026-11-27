@@ -72,7 +72,7 @@ Run on the server from the repository checkout: `sudo ./build_all.sh`. The scrip
 1. pulls (`--ff-only`) and re-runs itself from the pulled revision,
 2. publishes the API and the Worker into `.publish-staging/` while the services keep running (a failed build changes nothing),
 3. stops the services and carries over everything in `publish/` except the two application directories
-   (`worker-schedule.json`, `*.db`, `keys/`, …) plus `logs/` and the legacy `worker-run-state.json` of each application,
+   (`worker-schedule.json`, `*.db`, `keys/`, `auth-keys/`, …) plus `logs/` and the legacy `worker-run-state.json` of each application,
 4. moves `publish/` to `.publish-previous/` and the staging build to `publish/`,
 5. refreshes the systemd units, starts the API, waits until it answers on port 5999 and then starts the Worker.
 
@@ -99,6 +99,9 @@ disabled or removed. When the configuration database is created, `CurrencyRatesA
 
 > Keep `keys/` when redeploying (`build_all.sh` carries it over) and readable only by the service account.
 > Without it the stored secrets cannot be decrypted and must be entered again. On Linux the key files are not encrypted at rest.
+>
+> The sign-in cookies and Identity tokens use a separate key ring in `auth-keys/` next to `auth.db` (also carried over
+> by `build_all.sh`). Without it every restart of the API would sign everybody out.
 
 ## Company Import Profiles
 

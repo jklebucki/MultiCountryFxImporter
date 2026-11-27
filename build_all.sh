@@ -75,7 +75,7 @@ wait_for_api() {
       echo "The API service is not running."
       return 1
     fi
-    if curl -fsS -o /dev/null --max-time 5 "${API_HEALTH_URL}"; then
+    if curl -fsS -o /dev/null --max-time 5 "${API_HEALTH_URL}" 2>/dev/null; then
       echo "The API answers after ${waited}s."
       return 0
     fi
@@ -167,9 +167,12 @@ carry_over_runtime_data() {
       fi
     done
   done
-  if [[ -d "${STAGING_DIR}/keys" ]]; then
-    chmod 700 "${STAGING_DIR}/keys"
-  fi
+  local key_dir
+  for key_dir in keys auth-keys; do
+    if [[ -d "${STAGING_DIR}/${key_dir}" ]]; then
+      chmod 700 "${STAGING_DIR}/${key_dir}"
+    fi
+  done
 }
 
 report_config_changes() {

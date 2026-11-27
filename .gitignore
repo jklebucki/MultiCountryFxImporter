@@ -724,6 +724,7 @@ import-history.db*
 importer.db*
 # Ignore the Data Protection key ring that encrypts IFS environment secrets
 keys/
+auth-keys/
 # Ignore schedule backups written on save
 worker-schedule.json.bak
 # Ignore worker state file

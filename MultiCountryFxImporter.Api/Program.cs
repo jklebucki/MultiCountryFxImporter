@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,25 @@ scheduleFullPath = Path.GetFullPath(scheduleFullPath);
 var scheduleDirectory = Path.GetDirectoryName(scheduleFullPath) ?? builder.Environment.ContentRootPath;
 var authDbPath = Path.Combine(scheduleDirectory, "auth.db");
 var importHistoryDbPath = Path.Combine(scheduleDirectory, "import-history.db");
+
+// Key ring for the sign-in cookies and Identity tokens, next to auth.db. Without it the keys live in memory only
+// (the service account has no home directory), so every restart signs everybody out. Keep it when redeploying.
+var authKeysDirectory = Path.Combine(scheduleDirectory, "auth-keys");
+if (OperatingSystem.IsWindows())
+{
+    Directory.CreateDirectory(authKeysDirectory);
+}
+else
+{
+    Directory.CreateDirectory(authKeysDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+}
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("MultiCountryFxImporter.Api")
+    .PersistKeysToFileSystem(new DirectoryInfo(authKeysDirectory));
+if (OperatingSystem.IsWindows())
+{
+    dataProtection.ProtectKeysWithDpapi();
+}
 
 builder.Services.AddMemoryCache();
 var legacyApiOptions = builder.Configuration.GetSection("CurrencyRatesApi").Get<CurrencyRatesApiOptions>() ?? new CurrencyRatesApiOptions();
