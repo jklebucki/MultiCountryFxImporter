@@ -30,9 +30,11 @@ builder.Services.Configure<WorkerOptions>(builder.Configuration.GetSection("Work
 builder.Services.Configure<CurrencyRatesApiOptions>(builder.Configuration.GetSection("CurrencyRatesApi"));
 builder.Services.Configure<WorkerScheduleOptions>(builder.Configuration.GetSection("WorkerSchedule"));
 builder.Services.Configure<EcbApiOptions>(builder.Configuration.GetSection("EcbApi"));
+builder.Services.Configure<BnrApiOptions>(builder.Configuration.GetSection("BnrApi"));
 
 var apiOptions = builder.Configuration.GetSection("CurrencyRatesApi").Get<CurrencyRatesApiOptions>() ?? new CurrencyRatesApiOptions();
 var ecbOptions = builder.Configuration.GetSection("EcbApi").Get<EcbApiOptions>() ?? new EcbApiOptions();
+var bnrOptions = builder.Configuration.GetSection("BnrApi").Get<BnrApiOptions>() ?? new BnrApiOptions();
 builder.Services.AddHttpClient<ICurrencyRatesApiClient, CurrencyRatesApiClient>(client =>
 {
     if (!string.IsNullOrWhiteSpace(apiOptions.BaseUrl))
@@ -47,6 +49,13 @@ builder.Services.AddHttpClient<EcbImporter>(client =>
         client.BaseAddress = new Uri(ecbOptions.BaseUrl);
     }
 });
+builder.Services.AddHttpClient<BnrImporter>(client =>
+{
+    if (!string.IsNullOrWhiteSpace(bnrOptions.BaseUrl))
+    {
+        client.BaseAddress = new Uri(bnrOptions.BaseUrl);
+    }
+});
 
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddSingleton<WorkerRunStateStore>();
@@ -54,6 +63,7 @@ builder.Services.AddScoped<MnbImporter>();
 builder.Services.AddScoped<MNBArfolyamServiceSoapClient>();
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<MnbImporter>());
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<EcbImporter>());
+builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<BnrImporter>());
 builder.Services.AddScoped<ICurrencyImporterResolver, CurrencyImporterResolver>();
 
 var host = builder.Build();

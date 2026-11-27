@@ -19,9 +19,11 @@ MultiCountryFxImporter.Core/
 MultiCountryFxImporter.Infrastructure/
   MnbImporter.cs
   EcbImporter.cs
+  BnrImporter.cs
   CurrencyImporterResolver.cs
   BankModuleCatalog.cs
   EcbApiOptions.cs
+  BnrApiOptions.cs
   CurrencyRatesApiClient.cs
 
 MultiCountryFxImporter.Api/
@@ -53,6 +55,7 @@ worker-schedule.json
 * Worker daily deduplication key: `Environment|Company|BankModule`.
 * UI lists available modules and environments from `/api/import-options`.
 * `ECB` module uses official ECB Data API (`format=csvdata`).
+* `BNR` module uses National Bank of Romania XML feeds from `https://curs.bnr.ro/` (latest / 10 days / yearly file picked by requested dates).
 
 ## Build & Run
 

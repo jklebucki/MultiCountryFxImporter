@@ -10,9 +10,10 @@ A .NET 8 solution for importing foreign exchange rates from multiple national ba
 
 * **ASP.NET Core Web API**: Manual import endpoints and operational UI
 * **Background Worker**: Scheduled imports using HostedService and JSON schedule file
-* **Bank Modules**: One module per bank (`MNB`, `ECB`) with resolver-based selection
+* **Bank Modules**: One module per bank (`MNB`, `ECB`, `BNR`) with resolver-based selection
 * **MNB SOAP Integration**: XML parsing with unit normalization
 * **ECB Data API Integration**: CSV parsing from `https://data-api.ecb.europa.eu/`
+* **BNR XML Integration**: National Bank of Romania reference rates (RON) from `https://curs.bnr.ro/` (`nbrfxrates.xml`, `nbrfxrates10days.xml`, `files/xml/years/nbrfxrates{yyyy}.xml`), `multiplier` mapped to rate unit
 * **UI Bank Selection**: Bank module picker in manual import and worker schedule entries
 * **CSV Export**: CsvHelper-based export endpoints (default module fallback)
 
@@ -65,6 +66,7 @@ dotnet run --project MultiCountryFxImporter.Worker
 
 ## Notes
 
-* Reference currency defaults are bank-specific (`MNB=HUF`, `ECB=EUR`) with global fallback.
+* Reference currency defaults are bank-specific (`MNB=HUF`, `ECB=EUR`, `BNR=RON`) with global fallback.
+* BNR: the legacy `https://www.bnr.ro/nbrfxrates.xml` URLs redirect to the BNR home page; use `BnrApi:BaseUrl = https://curs.bnr.ro/`. Rates are published on Romanian banking days around 13:00 Bucharest time.
 * The worker deduplicates daily runs by `Environment + Company + BankModule`.
 * The solution follows clean architecture principles for maintainability.
