@@ -53,32 +53,42 @@ xUnit tests cover the BNR/ECB parsers and feed selection, availability probes, t
 rescaling, ValidFrom policies, IFS failures), the config store migration, SQLite history, worker run state and API validation.
 They use in-memory fakes only (no network, no IFS). The test project rolls forward to newer .NET runtimes.
 
+## Configuration storage (SQLite)
+
+The import configuration — IFS environments (incl. encrypted secrets), company profiles, the worker schedule — and the
+worker run state are stored in **`importer.db`** (SQLite, WAL) next to the path configured in `WorkerScheduleConfig:Path`,
+shared by the API and the Worker. Import history stays in `import-history.db`.
+
+* On its first start the API imports the legacy `worker-schedule.json` (with the old migrations) and `worker-run-state.json`
+  into the database once. The JSON files are left untouched and are no longer used; edit everything in the UI.
+* Until the API has done that, the Worker reads `worker-schedule.json` read-only.
+* `build_all.sh` keeps `importer.db`, `import-history.db` and `keys/` across deployments.
+
 ## IFS Environments
 
 IFS environments and their connection to the CurrencyRates API (AJKCloudBridge) are configured in the application
-(**IFS Environments** page, `GET|PUT /api/ifs-environments`, Admin/PowerAdmin) and stored in `worker-schedule.json`
-under `ifsEnvironments`:
+(**IFS Environments** page, `GET|PUT /api/ifs-environments`, Admin/PowerAdmin) and stored in the importer database:
 
 * `code`, `displayName`, `description`, `isProduction` (manual import needs a typed confirmation), `isDefault`, `enabled`
 * `connection.baseUrl`, `connection.remoteEnvironment` (environment name in the API, defaults to the code), `connection.timeoutSeconds`
 * `connection.authType`: `None`, `ApiKey` (header, default `X-Api-Key`), `Basic` (username + password), `Bearer`,
   `OAuth2ClientCredentials` (token URL, client ID, scope; tokens are cached and refreshed on 401)
 * the secret (API key / password / token / client secret) is encrypted with ASP.NET Core Data Protection
-  (`connection.protectedSecret`). The key ring lives in `keys/` next to `worker-schedule.json` and is shared by the API and the Worker.
+  (`connection.protectedSecret`). The key ring lives in `keys/` next to `importer.db` and is shared by the API and the Worker.
   Secrets are write-only: the API never returns them (only `hasSecret`) and never logs them.
 * **Test connection** reads the currency list of a company enabled for the environment, using the saved settings.
 
 Rules: imports into unknown or disabled environments are rejected; an environment used by the worker schedule cannot be
-disabled or removed. On first start the API imports `CurrencyRatesApi:AvailableEnvironments`, `DefaultIfsEnvironment`
-and `BaseUrl` from appsettings into the file (previous file kept as `.bak`); after that they are only a fallback.
+disabled or removed. When the configuration database is created, `CurrencyRatesApi:AvailableEnvironments`,
+`DefaultIfsEnvironment` and `BaseUrl` from appsettings fill in what the legacy JSON file does not have; after that they are only a fallback.
 
 > Keep `keys/` when redeploying (`build_all.sh` backs it up and restores it) and readable only by the service account.
 > Without it the stored secrets cannot be decrypted and must be entered again. On Linux the key files are not encrypted at rest.
 
 ## Company Import Profiles
 
-Every IFS company has exactly one import profile (stored in `worker-schedule.json` under `companyProfiles`,
-edited on the **Companies** page / `PUT /api/company-profiles`):
+Every IFS company has exactly one import profile (stored in the importer database, edited on the **Companies** page /
+`PUT /api/company-profiles`):
 
 | Field | Meaning |
 |---|---|
@@ -94,10 +104,10 @@ edited on the **Companies** page / `PUT /api/company-profiles`):
 Manual imports and the worker use the same pipeline (`CurrencyRatesImportService`): profile → IFS company currencies →
 bank rates → IFS `import-single`. When the bank quotes a currency per N units (e.g. HUF per 100) and IFS uses a different
 conversion factor, the rate is rescaled to the IFS factor. Every run is recorded in `import-history.db` (SQLite, next to
-`worker-schedule.json`).
+`importer.db`).
 
-Files without `companyProfiles` are migrated automatically: one profile per company found in the schedule, using the old
-per-entry `bankModule` (missing = `MNB`). The profiles are written on the next save (previous file kept as `*.bak`).
+When the legacy `worker-schedule.json` has no `companyProfiles`, the one-time import creates one profile per company found
+in the schedule, using the old per-entry `bankModule` (missing = `MNB`).
 
 ## Worker Schedule
 
@@ -116,7 +126,7 @@ All endpoints require sign-in; imports and configuration changes require the `Ad
 * `GET /api/imports/history?company=&take=`
 * `GET|PUT /api/ifs-environments`
 * `GET|PUT /api/company-profiles`
-* `GET|PUT /api/worker-schedule` – schedule entries are `environment + company + runAtLocalTime`
+* `GET|PUT /api/worker-schedule` – schedule entries are `environment + company + runAtLocalTime` (one per pair)
 * `GET /api/import-options`
 * Legacy: `POST /api/CurrencyRatesImport/current|date?company=...&environment=...&bankModule=...` – same pipeline;
   a `bankModule` different from the company profile is rejected

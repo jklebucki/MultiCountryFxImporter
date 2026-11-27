@@ -3,7 +3,8 @@ using MultiCountryFxImporter.Core.Models;
 namespace MultiCountryFxImporter.Core.Interfaces;
 
 /// <summary>
-/// Reads and writes worker-schedule.json (company import profiles + worker schedule).
+/// Reads and writes the import configuration: IFS environments, company import profiles and the worker schedule
+/// (SQLite importer.db; the legacy worker-schedule.json is only imported once).
 /// </summary>
 public interface IImportConfigStore
 {

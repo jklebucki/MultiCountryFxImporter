@@ -2,13 +2,13 @@ using System.Globalization;
 using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Core.Models;
-using MultiCountryFxImporter.Worker.Services;
+using MultiCountryFxImporter.Infrastructure;
 
 namespace MultiCountryFxImporter.Worker;
 
 /// <summary>
 /// Runs the daily scheduled imports. The schedule and the company → bank assignment are read from
-/// worker-schedule.json on every poll (no restart needed); the import itself is done by the shared
+/// the importer database (importer.db) on every poll (no restart needed); the import itself is done by the shared
 /// <see cref="ICurrencyRatesImportService"/>, the same pipeline as manual imports.
 /// </summary>
 public class Worker : BackgroundService
@@ -19,7 +19,7 @@ public class Worker : BackgroundService
     private readonly IServiceProvider _serviceProvider;
     private readonly IImportConfigStore _configStore;
     private readonly WorkerOptions _workerOptions;
-    private readonly WorkerRunStateStore _stateStore;
+    private readonly IWorkerRunStateStore _stateStore;
     private readonly Dictionary<string, DateOnly> _lastRunDates = new(StringComparer.OrdinalIgnoreCase);
     private string? _lastConfigError;
 
@@ -28,7 +28,7 @@ public class Worker : BackgroundService
         IServiceProvider serviceProvider,
         IImportConfigStore configStore,
         IOptions<WorkerOptions> workerOptions,
-        WorkerRunStateStore stateStore)
+        IWorkerRunStateStore stateStore)
     {
         _logger = logger;
         _serviceProvider = serviceProvider;
@@ -177,6 +177,6 @@ public class Worker : BackgroundService
         var company = ResolveCompany(entry);
         return string.IsNullOrWhiteSpace(company)
             ? string.Empty
-            : WorkerRunStateStore.BuildKey(entry.Environment, company);
+            : SqliteWorkerRunStateStore.BuildKey(entry.Environment, company);
     }
 }

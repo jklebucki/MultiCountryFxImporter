@@ -1,10 +1,6 @@
-using Microsoft.Extensions.Hosting.Internal;
-using Microsoft.Extensions.Options;
 using MultiCountryFxImporter.Core.Models;
 using MultiCountryFxImporter.Infrastructure;
 using MultiCountryFxImporter.Tests.Fakes;
-using MultiCountryFxImporter.Worker;
-using MultiCountryFxImporter.Worker.Services;
 
 namespace MultiCountryFxImporter.Tests;
 
@@ -257,15 +253,10 @@ public class SqliteImportHistoryStoreTests
     }
 }
 
-public class WorkerRunStateStoreTests
+public class SqliteWorkerRunStateStoreTests
 {
-    private static WorkerRunStateStore CreateStore(TempDirectory dir)
-        => new(
-            Options.Create(new WorkerScheduleConfigOptions { Path = dir.Combine("worker-schedule.json") }),
-            new HostingEnvironment { ContentRootPath = dir.Path });
-
     [Fact]
-    public async Task LegacyPerBankEntries_CollapseToEnvironmentAndCompany()
+    public async Task LegacyFiles_AreImportedOnceAndCollapsedPerEnvironmentAndCompany()
     {
         using var dir = new TempDirectory();
         await File.WriteAllTextAsync(dir.Combine("worker-run-state.json"), """
@@ -275,25 +266,144 @@ public class WorkerRunStateStoreTests
               { "environment": "SZKOL", "company": "KFT", "bankModule": "MNB", "lastRunDate": "2026-11-25" }
             ] }
             """);
+        var store = new SqliteWorkerRunStateStore(dir.Combine("importer.db"), dir.Combine("missing.json"), dir.Combine("worker-run-state.json"));
 
-        var state = await CreateStore(dir).ReadAsync(CancellationToken.None);
+        var state = await store.ReadAsync(CancellationToken.None);
 
         Assert.Equal(2, state.Count);
-        Assert.Equal(new DateOnly(2026, 11, 27), state[WorkerRunStateStore.BuildKey("TEST", "KFT")]);
+        Assert.Equal(new DateOnly(2026, 11, 27), state[SqliteWorkerRunStateStore.BuildKey("TEST", "KFT")]);
         Assert.Equal(new DateOnly(2026, 11, 25), state["szkol|kft"]);
+
+        // The legacy file is not read again once the state lives in the database.
+        await File.WriteAllTextAsync(dir.Combine("worker-run-state.json"), """{ "entries": [ { "environment": "PROD", "company": "X", "lastRunDate": "2026-01-01" } ] }""");
+        Assert.Equal(2, (await store.ReadAsync(CancellationToken.None)).Count);
     }
 
     [Fact]
-    public async Task Write_RoundTripsWithoutBankModule()
+    public async Task Write_ReplacesState()
     {
         using var dir = new TempDirectory();
-        var store = CreateStore(dir);
-        var state = new Dictionary<string, DateOnly> { [WorkerRunStateStore.BuildKey("TEST", "SRL")] = new DateOnly(2026, 11, 27) };
+        var store = new SqliteWorkerRunStateStore(dir.Combine("importer.db"));
+        await store.WriteAsync(new Dictionary<string, DateOnly> { ["TEST|KFT"] = new DateOnly(2026, 11, 26) }, CancellationToken.None);
 
-        await store.WriteAsync(state, CancellationToken.None);
+        await store.WriteAsync(new Dictionary<string, DateOnly> { [SqliteWorkerRunStateStore.BuildKey("test", "srl")] = new DateOnly(2026, 11, 27) }, CancellationToken.None);
 
-        var json = await File.ReadAllTextAsync(dir.Combine("worker-run-state.json"));
-        Assert.DoesNotContain("bankModule", json);
-        Assert.Equal(new DateOnly(2026, 11, 27), (await store.ReadAsync(CancellationToken.None))["TEST|SRL"]);
+        var state = await new SqliteWorkerRunStateStore(dir.Combine("importer.db")).ReadAsync(CancellationToken.None);
+        Assert.Equal(new DateOnly(2026, 11, 27), Assert.Single(state).Value);
+        Assert.True(state.ContainsKey("TEST|SRL"));
+    }
+}
+
+public class SqliteImportConfigStoreTests
+{
+    private const string LegacyJson = """
+        {
+          "ifsEnvironments": [
+            { "code": "PROD", "isProduction": true, "connection": { "baseUrl": "http://bridge:5144/", "authType": "Bearer", "protectedSecret": "CfDJ8-encrypted" } },
+            { "code": "TEST", "isDefault": true }
+          ],
+          "companyProfiles": [
+            { "company": "KFT", "bankModule": "MNB", "defaultDirectCurrencyRateRound": 4, "environments": ["PROD", "TEST"] },
+            { "company": "SRL", "bankModule": "BNR", "validFromPolicy": "NextDay", "refCurrencyCode": "RON", "environments": ["TEST"] }
+          ],
+          "workerSchedule": { "environments": [
+            { "environment": "TEST", "company": "KFT", "runAtLocalTime": "12:05:00" },
+            { "environment": "TEST", "company": "SRL", "runAtLocalTime": "12:10:00" }
+          ] }
+        }
+        """;
+
+    private static SqliteImportConfigStore ApiStore(TempDirectory dir, string? defaultBaseUrl = "http://legacy:5144/")
+        => new(dir.Combine("importer.db"), dir.Combine("worker-schedule.json"),
+            ImportConfigStore.SeedFromSettings(new[] { "PROD", "TEST", "SZKOL" }, "TEST"), defaultBaseUrl, allowInitialize: true);
+
+    [Fact]
+    public async Task FirstStart_ImportsLegacyJsonIntoDatabase()
+    {
+        using var dir = new TempDirectory();
+        await File.WriteAllTextAsync(dir.Combine("worker-schedule.json"), LegacyJson);
+        var store = ApiStore(dir);
+
+        Assert.True(await store.PersistMigrationsAsync(CancellationToken.None));
+        Assert.False(await store.PersistMigrationsAsync(CancellationToken.None));
+
+        var file = await store.ReadAsync(CancellationToken.None);
+        Assert.Equal(new[] { "PROD", "TEST" }, file.IfsEnvironments.Select(env => env.Code));
+        Assert.Equal("CfDJ8-encrypted", file.IfsEnvironments[0].Connection.ProtectedSecret);
+        Assert.Equal(IfsAuthType.Bearer, file.IfsEnvironments[0].Connection.AuthType);
+        Assert.Equal("http://legacy:5144/", file.IfsEnvironments[1].Connection.BaseUrl); // filled from appsettings
+        Assert.Equal("TEST", file.GetDefaultEnvironment()!.Code);
+        var srl = file.CompanyProfiles.Single(profile => profile.Company == "SRL");
+        Assert.Equal(ValidFromPolicy.NextDay, srl.ValidFromPolicy);
+        Assert.Equal("RON", srl.RefCurrencyCode);
+        Assert.Null(srl.DefaultDirectCurrencyRateRound);
+        Assert.Equal(new[] { "TEST" }, srl.Environments);
+        Assert.Equal(4, file.CompanyProfiles.Single(profile => profile.Company == "KFT").DefaultDirectCurrencyRateRound);
+        Assert.Equal(new[] { "KFT", "SRL" }, file.WorkerSchedule.Environments.Select(entry => entry.Company));
+
+        // The JSON file is no longer used after the import.
+        await File.WriteAllTextAsync(dir.Combine("worker-schedule.json"), """{ "workerSchedule": { "environments": [] } }""");
+        Assert.Equal(2, (await ApiStore(dir).ReadAsync(CancellationToken.None)).WorkerSchedule.Environments.Count);
+    }
+
+    [Fact]
+    public async Task WithoutLegacyFile_SeedsEnvironmentsFromSettings()
+    {
+        using var dir = new TempDirectory();
+        var file = await ApiStore(dir).ReadAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "PROD", "TEST", "SZKOL" }, file.IfsEnvironments.Select(env => env.Code));
+        Assert.All(file.IfsEnvironments, env => Assert.Equal("http://legacy:5144/", env.Connection.BaseUrl));
+        Assert.Empty(file.CompanyProfiles);
+    }
+
+    [Fact]
+    public async Task Worker_ReadsLegacyJsonWithoutInitialisingTheDatabase()
+    {
+        using var dir = new TempDirectory();
+        await File.WriteAllTextAsync(dir.Combine("worker-schedule.json"), LegacyJson);
+        var worker = new SqliteImportConfigStore(dir.Combine("importer.db"), dir.Combine("worker-schedule.json"), allowInitialize: false);
+
+        var beforeApi = await worker.ReadAsync(CancellationToken.None);
+        Assert.Equal(2, beforeApi.WorkerSchedule.Environments.Count);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => worker.SaveScheduleAsync(new WorkerScheduleOptions(), CancellationToken.None));
+
+        // The API initialises; the worker then sees the database, including later changes.
+        var api = ApiStore(dir);
+        await api.PersistMigrationsAsync(CancellationToken.None);
+        await api.SaveScheduleAsync(new WorkerScheduleOptions
+        {
+            Environments = new() { new() { Environment = "PROD", Company = "KFT", RunAtLocalTime = "12:10:00" } }
+        }, CancellationToken.None);
+
+        var entry = Assert.Single((await worker.ReadAsync(CancellationToken.None)).WorkerSchedule.Environments);
+        Assert.Equal(("PROD", "KFT", "12:10:00"), (entry.Environment, entry.Company, entry.RunAtLocalTime));
+    }
+
+    [Fact]
+    public async Task Saves_ReplaceOnlyTheirSection()
+    {
+        using var dir = new TempDirectory();
+        await File.WriteAllTextAsync(dir.Combine("worker-schedule.json"), LegacyJson);
+        var store = ApiStore(dir);
+
+        await store.SaveProfilesAsync(new[]
+        {
+            new CompanyImportProfile { Company = "bel", BankModule = "ecb", Environments = new() { "prod" }, DefaultDirectCurrencyRateRound = null },
+            new CompanyImportProfile { Company = "KFT", BankModule = "MNB" },
+            new CompanyImportProfile { Company = "SRL", BankModule = "BNR" }
+        }, CancellationToken.None);
+        var environments = (await store.ReadAsync(CancellationToken.None)).IfsEnvironments;
+        environments.Add(new IfsEnvironmentDefinition { Code = "qa", Connection = new IfsConnectionSettings { BaseUrl = "http://qa/", TimeoutSeconds = 30 } });
+        await store.SaveEnvironmentsAsync(environments, CancellationToken.None);
+
+        var file = await new SqliteImportConfigStore(dir.Combine("importer.db"), allowInitialize: false).ReadAsync(CancellationToken.None);
+        Assert.Equal(new[] { "BEL", "KFT", "SRL" }, file.CompanyProfiles.Select(profile => profile.Company));
+        Assert.Equal("ECB", file.CompanyProfiles[0].BankModule);
+        Assert.Equal(new[] { "PROD" }, file.CompanyProfiles[0].Environments);
+        Assert.Equal(new[] { "PROD", "TEST", "QA" }, file.IfsEnvironments.Select(env => env.Code));
+        Assert.Equal(30, file.IfsEnvironments[2].Connection.TimeoutSeconds);
+        Assert.Equal("CfDJ8-encrypted", file.IfsEnvironments[0].Connection.ProtectedSecret);
+        Assert.Equal(2, file.WorkerSchedule.Environments.Count);
     }
 }

@@ -44,6 +44,8 @@ AUTH_DB_SHM_BACKUP="${CONFIG_BACKUP_DIR}/auth.db-shm"
 # Import history (SQLite) and the key ring that encrypts IFS environment secrets live next to worker-schedule.json.
 # Losing the key ring makes the stored secrets unreadable, so both are kept across deployments.
 IMPORT_HISTORY_DB_PUBLISH_FILE="${PUBLISH_DIR}/import-history.db"
+# Import configuration (IFS environments, companies, worker schedule) and worker run state.
+IMPORTER_DB_PUBLISH_FILE="${PUBLISH_DIR}/importer.db"
 KEYS_PUBLISH_DIR="${PUBLISH_DIR}/keys"
 KEYS_BACKUP_DIR="${CONFIG_BACKUP_DIR}/keys"
 WORKER_CONFIG_FILES=(
@@ -148,22 +150,22 @@ restore_auth_db() {
   fi
 }
 
-backup_import_history_db() {
-  local suffix
+backup_sqlite_db() {
+  local db_file="$1" suffix
   for suffix in "" "-wal" "-shm"; do
-    if [[ -f "${IMPORT_HISTORY_DB_PUBLISH_FILE}${suffix}" ]]; then
+    if [[ -f "${db_file}${suffix}" ]]; then
       mkdir -p "${CONFIG_BACKUP_DIR}"
-      cp -a "${IMPORT_HISTORY_DB_PUBLISH_FILE}${suffix}" "${CONFIG_BACKUP_DIR}/import-history.db${suffix}"
+      cp -a "${db_file}${suffix}" "${CONFIG_BACKUP_DIR}/$(basename "${db_file}")${suffix}"
     fi
   done
 }
 
-restore_import_history_db() {
-  local suffix
+restore_sqlite_db() {
+  local db_file="$1" suffix
   for suffix in "" "-wal" "-shm"; do
-    if [[ -f "${CONFIG_BACKUP_DIR}/import-history.db${suffix}" ]]; then
+    if [[ -f "${CONFIG_BACKUP_DIR}/$(basename "${db_file}")${suffix}" ]]; then
       mkdir -p "${PUBLISH_DIR}"
-      cp -a "${CONFIG_BACKUP_DIR}/import-history.db${suffix}" "${IMPORT_HISTORY_DB_PUBLISH_FILE}${suffix}"
+      cp -a "${CONFIG_BACKUP_DIR}/$(basename "${db_file}")${suffix}" "${db_file}${suffix}"
     fi
   done
 }
@@ -211,8 +213,9 @@ echo "Backing up worker run state..."
 backup_worker_run_state
 echo "Backing up auth database..."
 backup_auth_db
-echo "Backing up import history database..."
-backup_import_history_db
+echo "Backing up importer databases (configuration, history)..."
+backup_sqlite_db "${IMPORTER_DB_PUBLISH_FILE}"
+backup_sqlite_db "${IMPORT_HISTORY_DB_PUBLISH_FILE}"
 echo "Backing up secret key ring..."
 backup_secret_keys
 
@@ -237,8 +240,9 @@ echo "Restoring worker run state..."
 restore_worker_run_state
 echo "Restoring auth database..."
 restore_auth_db
-echo "Restoring import history database..."
-restore_import_history_db
+echo "Restoring importer databases (configuration, history)..."
+restore_sqlite_db "${IMPORTER_DB_PUBLISH_FILE}"
+restore_sqlite_db "${IMPORT_HISTORY_DB_PUBLISH_FILE}"
 echo "Restoring secret key ring..."
 restore_secret_keys
 echo "Restoring worker configuration..."

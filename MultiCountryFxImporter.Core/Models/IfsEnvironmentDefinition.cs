@@ -4,7 +4,7 @@ namespace MultiCountryFxImporter.Core.Models;
 
 /// <summary>
 /// An IFS environment the importer can write to, with the connection to the CurrencyRates API (AJKCloudBridge)
-/// that serves it. Managed in the application (IFS Environments page) and stored in worker-schedule.json;
+/// that serves it. Managed in the application (IFS Environments page) and stored in the importer database (importer.db);
 /// the secret is stored encrypted (see <see cref="IfsConnectionSettings.ProtectedSecret"/>).
 /// </summary>
 public sealed class IfsEnvironmentDefinition

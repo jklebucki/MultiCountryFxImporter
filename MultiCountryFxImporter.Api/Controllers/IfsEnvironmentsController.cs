@@ -9,7 +9,7 @@ namespace MultiCountryFxImporter.Api.Controllers;
 
 /// <summary>
 /// IFS environments with their CurrencyRates API connection, managed in the application and stored in
-/// worker-schedule.json. Secrets are write-only: they are encrypted on save and never returned.
+/// the importer database (importer.db). Secrets are write-only: they are encrypted on save and never returned.
 /// </summary>
 [ApiController]
 [Route("api/ifs-environments")]

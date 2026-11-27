@@ -23,7 +23,8 @@ public sealed class WorkerScheduleEntry
 }
 
 /// <summary>
-/// Content of worker-schedule.json: IFS environments, company import profiles and the worker schedule.
+/// The import configuration: IFS environments, company import profiles and the worker schedule
+/// (stored in importer.db; also the format of the legacy worker-schedule.json).
 /// </summary>
 public sealed class WorkerScheduleFile
 {

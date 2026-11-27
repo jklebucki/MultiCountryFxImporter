@@ -3,7 +3,6 @@ using MultiCountryFxImporter.Worker;
 using MultiCountryFxImporter.Infrastructure;
 using MultiCountryFxImporter.Core.Interfaces;
 using Serilog;
-using MultiCountryFxImporter.Worker.Services;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -55,13 +54,19 @@ builder.Services.AddHttpClient<BnrImporter>(client =>
     }
 });
 
-builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(schedulePath));
+// Configuration and run state live in importer.db (SQLite, shared with the API). The API imports the legacy
+// worker-schedule.json on its first start; until then the worker reads that file read-only.
+var importerDbPath = Path.Combine(scheduleDirectory, ImporterDatabase.FileName);
+builder.Services.AddSingleton<IImportConfigStore>(_ => new SqliteImportConfigStore(importerDbPath, schedulePath, allowInitialize: false));
+builder.Services.AddSingleton<IWorkerRunStateStore>(_ => new SqliteWorkerRunStateStore(
+    importerDbPath,
+    Path.Combine(builder.Environment.ContentRootPath, "worker-run-state.json"),
+    Path.Combine(scheduleDirectory, "worker-run-state.json")));
 // Key ring for the IFS environment secrets, shared with the API (keep it when redeploying).
 builder.Services.AddSingleton<ISecretProtector>(_ => new DataProtectionSecretProtector(Path.Combine(scheduleDirectory, "keys")));
 builder.Services.AddSingleton<IfsAccessTokenCache>();
 builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(Path.Combine(scheduleDirectory, "import-history.db")));
 builder.Services.AddHostedService<Worker>();
-builder.Services.AddSingleton<WorkerRunStateStore>();
 builder.Services.AddScoped<MnbImporter>();
 builder.Services.AddScoped<MNBArfolyamServiceSoapClient>();
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<MnbImporter>());

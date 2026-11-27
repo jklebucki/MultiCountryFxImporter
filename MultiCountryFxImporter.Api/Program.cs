@@ -49,7 +49,11 @@ var importHistoryDbPath = Path.Combine(scheduleDirectory, "import-history.db");
 builder.Services.AddMemoryCache();
 var legacyApiOptions = builder.Configuration.GetSection("CurrencyRatesApi").Get<CurrencyRatesApiOptions>() ?? new CurrencyRatesApiOptions();
 var environmentSeed = ImportConfigStore.SeedFromSettings(legacyApiOptions.AvailableEnvironments, legacyApiOptions.DefaultIfsEnvironment);
-builder.Services.AddSingleton<IImportConfigStore>(_ => new ImportConfigStore(scheduleFullPath, environmentSeed, legacyApiOptions.BaseUrl));
+// Import configuration lives in importer.db (SQLite, shared with the Worker); on first start the legacy
+// worker-schedule.json and the appsettings environments are imported into it.
+var importerDbPath = Path.Combine(scheduleDirectory, ImporterDatabase.FileName);
+builder.Services.AddSingleton<IImportConfigStore>(_ => new SqliteImportConfigStore(
+    importerDbPath, scheduleFullPath, environmentSeed, legacyApiOptions.BaseUrl, allowInitialize: true));
 // Key ring for the IFS environment secrets, shared with the Worker (keep it when redeploying).
 builder.Services.AddSingleton<ISecretProtector>(_ => new DataProtectionSecretProtector(Path.Combine(scheduleDirectory, "keys")));
 builder.Services.AddSingleton<IfsAccessTokenCache>();
@@ -197,12 +201,12 @@ using (var scope = app.Services.CreateScope())
     {
         if (await scope.ServiceProvider.GetRequiredService<IImportConfigStore>().PersistMigrationsAsync(CancellationToken.None))
         {
-            startupLogger.LogInformation("Imported legacy settings into {Path} (previous version kept as .bak).", scheduleFullPath);
+            startupLogger.LogInformation("Imported the import configuration from {Json} into {Database}; the JSON file is no longer used.", scheduleFullPath, importerDbPath);
         }
     }
     catch (Exception ex)
     {
-        startupLogger.LogError(ex, "Could not persist migrated import configuration to {Path}.", scheduleFullPath);
+        startupLogger.LogError(ex, "Could not import the configuration from {Json} into {Database}.", scheduleFullPath, importerDbPath);
     }
 }
 

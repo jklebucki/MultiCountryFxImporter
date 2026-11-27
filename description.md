@@ -50,7 +50,8 @@ worker-schedule.json
 
 ## Key behaviors
 
-* Company import profiles (`companyProfiles` in worker-schedule.json) assign each company to one bank module.
+* Configuration (IFS environments, company profiles, worker schedule, run state) is stored in SQLite `importer.db`; the legacy worker-schedule.json is imported once.
+* Company import profiles assign each company to one bank module.
 * Manual imports (`POST /api/imports`) and the worker share `CurrencyRatesImportService`; runs are stored in `import-history.db`.
 * Worker daily deduplication key: `Environment|Company`.
 * Dashboard (`/`) shows bank and IFS availability (`/api/dashboard`, cached 5 min).

@@ -5,7 +5,7 @@ namespace MultiCountryFxImporter.Infrastructure;
 
 /// <summary>
 /// ASP.NET Core Data Protection with a key ring in a directory shared by the API and the Worker
-/// (by default <c>keys/</c> next to worker-schedule.json). On Windows the keys are additionally protected with DPAPI
+/// (by default <c>keys/</c> next to importer.db). On Windows the keys are additionally protected with DPAPI
 /// for the current user; on Linux they are plain files, so the directory must be readable only by the service account.
 /// Losing the key directory makes stored secrets unreadable (they have to be entered again).
 /// </summary>
