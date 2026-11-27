@@ -79,6 +79,10 @@
                 <button class="py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition disabled:opacity-40"
                         :disabled="busy || !canRun" @@click="run(false)">Import to IFS</button>
             </div>
+            <div class="flex items-center gap-3">
+                <response-viewer :response="lastResponse" label="Last import response"></response-viewer>
+                <span class="text-xs text-slate-500">Raw API response of the last preview / import</span>
+            </div>
             <p v-if="busy" class="text-xs text-slate-400">Working… (bank + IFS calls can take a few seconds)</p>
         </div>
 
@@ -206,7 +210,8 @@
                     result: null,
                     history: [],
                     busy: false,
-                    loadError: null
+                    loadError: null,
+                    lastResponse: null
                 };
             },
             computed: {
@@ -331,6 +336,7 @@
                             body: JSON.stringify(body)
                         });
                         const payload = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "POST");
                         if (payload && payload.status) {
                             this.result = payload;
                         } else {
@@ -364,6 +370,6 @@
                     }
                 }
             }
-        }).mount("#app");
+        }).component("response-viewer", window.fxUi.ResponseViewer).mount("#app");
     </script>
 }

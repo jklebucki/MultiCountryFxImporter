@@ -111,8 +111,25 @@
             },
             async readJson(response) {
                 const raw = await response.text();
+                response.fxRaw = raw;
                 if (!raw) return null;
                 try { return JSON.parse(raw); } catch { return { message: raw }; }
+            },
+            /** Snapshot of an API call for the response viewer (call after readJson). */
+            toRecord(response, method) {
+                const raw = response.fxRaw ?? "";
+                let body = raw || "<empty>";
+                try { if (raw) body = JSON.stringify(JSON.parse(raw), null, 2); } catch { }
+                const url = new URL(response.url, window.location.origin);
+                return {
+                    method: (method || "GET").toUpperCase(),
+                    url: url.pathname + url.search,
+                    status: response.status,
+                    statusText: response.statusText,
+                    ok: response.ok,
+                    timestamp: new Date().toLocaleString(),
+                    body
+                };
             },
             errorText(payload, response) {
                 if (payload && Array.isArray(payload.errors)) return payload.errors.join("\n");
@@ -125,6 +142,82 @@
                 if (response && response.status === 403) return "You do not have permission for this action.";
                 return response ? `${response.status} ${response.statusText}` : "Request failed.";
             }
+        };
+
+        // <response-viewer :response="lastResponse"></response-viewer>
+        // Icon button with a tooltip (method, URL, status) that opens the full API response in a modal.
+        window.fxUi.ResponseViewer = {
+            props: {
+                response: { type: Object, default: null },
+                label: { type: String, default: "Last API response" }
+            },
+            data() {
+                return { open: false, copied: false };
+            },
+            computed: {
+                tooltip() {
+                    if (!this.response) return `${this.label}: none yet`;
+                    return `${this.response.method} ${this.response.url} → ${this.response.status} ${this.response.statusText} · ${this.response.timestamp}`;
+                },
+                dotClass() {
+                    if (!this.response) return "bg-slate-500";
+                    return this.response.ok ? "bg-emerald-400" : (this.response.status >= 500 ? "bg-rose-500" : "bg-amber-400");
+                }
+            },
+            mounted() {
+                this.onKey = event => { if (event.key === "Escape") this.open = false; };
+                window.addEventListener("keydown", this.onKey);
+            },
+            beforeUnmount() {
+                window.removeEventListener("keydown", this.onKey);
+            },
+            methods: {
+                async copy() {
+                    try {
+                        await navigator.clipboard.writeText(this.response.body);
+                        this.copied = true;
+                        setTimeout(() => this.copied = false, 1500);
+                    } catch { }
+                }
+            },
+            template: `
+                <span class="relative inline-flex group">
+                    <button type="button" v-on:click="open = true; $event.currentTarget.blur()" :disabled="!response" :aria-label="label"
+                            class="relative h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-600 text-slate-300 hover:bg-slate-800/60 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                            <polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline>
+                        </svg>
+                        <span class="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full ring-2 ring-slate-900" :class="dotClass"></span>
+                    </button>
+                    <span role="tooltip"
+                          :class="open ? 'hidden' : ''" class="pointer-events-none absolute left-1/2 top-full z-40 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100 opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                        <span class="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-l border-t border-slate-700 bg-slate-800"></span>
+                        {{ tooltip }}
+                    </span>
+                    <teleport to="body">
+                        <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" v-on:click.self="open = false">
+                            <div class="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl" role="dialog" aria-modal="true">
+                                <div class="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
+                                    <div class="min-w-0">
+                                        <p class="text-xs uppercase tracking-wide text-slate-400">{{ label }}</p>
+                                        <p class="mt-1 truncate font-mono text-sm text-slate-100">{{ response.method }} {{ response.url }}</p>
+                                        <p class="mt-1 text-xs text-slate-400">
+                                            <span class="inline-flex items-center gap-1.5 font-semibold" :class="response.ok ? 'text-emerald-300' : 'text-rose-300'">
+                                                <span class="h-2 w-2 rounded-full" :class="dotClass"></span>{{ response.status }} {{ response.statusText }}
+                                            </span>
+                                            · {{ response.timestamp }}
+                                        </p>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <button type="button" v-on:click="copy" class="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">{{ copied ? "Copied" : "Copy" }}</button>
+                                        <button type="button" v-on:click="open = false" aria-label="Close" class="rounded-lg px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-800 hover:text-white">×</button>
+                                    </div>
+                                </div>
+                                <pre class="m-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-5 py-4 font-mono text-xs text-slate-200">{{ response.body }}</pre>
+                            </div>
+                        </div>
+                    </teleport>
+                </span>`
         };
     </script>
     @RenderSection("Scripts", required: false)

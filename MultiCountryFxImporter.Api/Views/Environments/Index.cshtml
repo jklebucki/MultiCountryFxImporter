@@ -173,6 +173,7 @@
         <button class="px-5 py-2 rounded-lg border border-slate-600 text-slate-200 text-sm hover:bg-slate-800/50 transition" @@click="load">
             Discard changes
         </button>
+        <response-viewer :response="lastResponse"></response-viewer>
     </div>
 </div>
 
@@ -190,6 +191,7 @@
                     migrated: false,
                     errors: [],
                     savedAt: null,
+                    lastResponse: null,
                     loading: true,
                     saving: false,
                     authTypes: [
@@ -249,6 +251,7 @@
                     try {
                         const response = await fetch("/api/ifs-environments");
                         const body = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "GET");
                         if (!response.ok) {
                             this.errors = [this.fx.errorText(body, response)];
                             return;
@@ -310,6 +313,7 @@
                     try {
                         const response = await fetch(`/api/ifs-environments/${encodeURIComponent(env.code)}/test`, { method: "POST" });
                         const body = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "POST");
                         env.test = response.ok ? body : { success: false, message: this.fx.errorText(body, response) };
                     } catch (error) {
                         env.test = { success: false, message: error.toString() };
@@ -349,6 +353,7 @@
                             body: JSON.stringify(payload)
                         });
                         const body = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "PUT");
                         if (!response.ok) {
                             this.errors = Array.isArray(body?.errors) ? body.errors : [this.fx.errorText(body, response)];
                             return;
@@ -362,6 +367,6 @@
                     }
                 }
             }
-        }).mount("#app");
+        }).component("response-viewer", window.fxUi.ResponseViewer).mount("#app");
     </script>
 }
