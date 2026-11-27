@@ -98,16 +98,20 @@
                 </div>
                 <p class="text-sm text-slate-200 whitespace-pre-line">{{ result.message }}</p>
 
-                <div v-if="!result.dryRun && result.dates.length" class="grid grid-cols-3 gap-3 text-center">
+                <div v-if="!result.dryRun && result.dates.length" class="grid grid-cols-4 gap-3 text-center">
                     <div class="rounded-xl bg-slate-900 p-3"><p class="text-xs text-slate-400">Total</p><p class="text-xl text-white font-semibold">{{ result.totalRates }}</p></div>
                     <div class="rounded-xl bg-slate-900 p-3"><p class="text-xs text-slate-400">Imported</p><p class="text-xl text-emerald-300 font-semibold">{{ result.successfulRates }}</p></div>
+                    <div class="rounded-xl bg-slate-900 p-3" title="IFS already had these rates; they are not overwritten"><p class="text-xs text-slate-400">Already in IFS</p><p class="text-xl text-sky-300 font-semibold">{{ result.alreadyExistingRates || 0 }}</p></div>
                     <div class="rounded-xl bg-slate-900 p-3"><p class="text-xs text-slate-400">Failed</p><p class="text-xl text-rose-300 font-semibold">{{ result.failedRates }}</p></div>
                 </div>
 
-                <div v-for="date in result.dates" :key="date.validFrom" v-show="date.error || date.errors.length || date.messages.length"
+                <div v-for="date in result.dates" :key="date.validFrom" v-show="date.error || date.errors.length || date.messages.length || (date.alreadyExistingCurrencies && date.alreadyExistingCurrencies.length)"
                      class="rounded-xl border border-slate-800 p-3 text-xs space-y-1">
                     <p class="text-slate-300 font-semibold">IFS response for {{ date.validFrom }}</p>
                     <p v-if="date.error" class="text-rose-300">{{ date.error }}</p>
+                    <p v-if="date.alreadyExistingCurrencies && date.alreadyExistingCurrencies.length" class="text-sky-300">
+                        Already in IFS (not overwritten): {{ date.alreadyExistingCurrencies.join(", ") }}
+                    </p>
                     <p v-for="err in date.errors" :key="err.currencyCode + err.message" class="text-rose-300">{{ err.currencyCode }}: {{ err.message }}</p>
                     <p v-for="msg in date.messages" :key="msg" class="text-slate-400">{{ msg }}</p>
                 </div>
@@ -171,7 +175,7 @@
                         <td class="px-4 py-2 text-slate-200">{{ run.environment }}</td>
                         <td class="px-4 py-2 text-slate-300">{{ describeMode(run) }}</td>
                         <td class="px-4 py-2"><span :class="fx.statusBadge(run.status)">{{ fx.statusLabel(run.status) }}</span></td>
-                        <td class="px-4 py-2 text-slate-300">{{ run.successfulRates }}/{{ run.totalRates }}</td>
+                        <td class="px-4 py-2 text-slate-300">{{ run.successfulRates }}/{{ run.totalRates }}<span v-if="run.alreadyExistingRates" class="text-sky-300" title="already in IFS"> (+{{ run.alreadyExistingRates }} existing)</span></td>
                         <td class="px-4 py-2 text-slate-400">{{ run.user || run.trigger }}</td>
                         <td class="px-4 py-2 text-xs text-slate-400 max-w-xs">{{ run.message }}</td>
                     </tr>

@@ -273,9 +273,19 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
                 var response = await _apiClient.ImportRatesAsync(result.Environment, importRequest, cancellationToken);
                 dateResult.Total = response.TotalRates > 0 ? response.TotalRates : importRequest.Rates.Count;
                 dateResult.Successful = response.SuccessfulRates;
-                dateResult.Failed = response.FailedRates;
-                dateResult.Errors = response.Errors;
                 dateResult.Messages = response.Messages;
+
+                // IFS does not overwrite rates: an existing rate comes back as 409 / FND_RECORD_EXIST.
+                // That is "already imported", not a failure.
+                var existing = response.Errors.Where(IsAlreadyExists).ToList();
+                dateResult.AlreadyExistingCurrencies = existing
+                    .Select(error => error.CurrencyCode)
+                    .Where(code => !string.IsNullOrWhiteSpace(code))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                dateResult.AlreadyExisting = Math.Max(existing.Count, dateResult.AlreadyExistingCurrencies.Count);
+                dateResult.Errors = response.Errors.Where(error => !IsAlreadyExists(error)).ToList();
+                dateResult.Failed = Math.Max(0, response.FailedRates - dateResult.AlreadyExisting);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -290,24 +300,44 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
         result.TotalRates = result.Dates.Sum(date => date.Total);
         result.SuccessfulRates = result.Dates.Sum(date => date.Successful);
         result.FailedRates = result.Dates.Sum(date => date.Failed);
+        result.AlreadyExistingRates = result.Dates.Sum(date => date.AlreadyExisting);
+        var existingNote = result.AlreadyExistingRates > 0
+            ? $" {result.AlreadyExistingRates} already in IFS (not overwritten)."
+            : string.Empty;
 
-        if (result.SuccessfulRates == 0 && result.FailedRates > 0)
+        if (result.SuccessfulRates == 0 && result.AlreadyExistingRates == 0 && result.FailedRates > 0)
         {
             result.Status = ImportRunStatus.Failed;
             result.FailureKind = ImportFailureKind.IfsImport;
             result.Message = result.Dates.Select(date => date.Error).FirstOrDefault(error => error is not null)
+                ?? result.Dates.SelectMany(date => date.Errors).Select(error => error.Message).FirstOrDefault()
                 ?? "IFS rejected all rates.";
         }
         else if (result.FailedRates > 0)
         {
             result.Status = ImportRunStatus.PartialSuccess;
-            result.Message = $"{result.FailedRates} of {result.TotalRates} rates failed in IFS.";
+            result.Message = $"{result.FailedRates} of {result.TotalRates} rates failed in IFS.{existingNote}";
+        }
+        else if (result.SuccessfulRates == 0 && result.AlreadyExistingRates > 0)
+        {
+            result.Status = ImportRunStatus.Success;
+            result.Message = $"All {result.AlreadyExistingRates} rates are already in IFS for {result.Dates.Count} day(s); nothing changed.";
         }
         else
         {
             result.Status = ImportRunStatus.Success;
-            result.Message = $"{result.SuccessfulRates} rates imported for {result.Dates.Count} day(s).";
+            result.Message = $"{result.SuccessfulRates} rates imported for {result.Dates.Count} day(s).{existingNote}";
         }
+    }
+
+    /// <summary>IFS answer for a currency rate that already exists for the date (it is never overwritten).</summary>
+    internal static bool IsAlreadyExists(CurrencyRatesImportError error)
+    {
+        var message = error.Message ?? string.Empty;
+        return message.Contains("FND_RECORD_EXIST", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("ORA-20112", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("already exists", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("409 (Conflict)", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ImportRateLine BuildLine(
@@ -392,7 +422,7 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
 
         _logger.Log(
             level,
-            "Import {Trigger} {Mode} {Company} ({Environment}, {BankModule}) -> {Status}: {Message} Total={Total} Success={Success} Failed={Failed} Missing=[{Missing}] in {DurationMs} ms.",
+            "Import {Trigger} {Mode} {Company} ({Environment}, {BankModule}) -> {Status}: {Message} Total={Total} Success={Success} Existing={Existing} Failed={Failed} Missing=[{Missing}] in {DurationMs} ms.",
             result.Trigger,
             result.Mode,
             result.Company,
@@ -402,6 +432,7 @@ public sealed class CurrencyRatesImportService : ICurrencyRatesImportService
             result.Message,
             result.TotalRates,
             result.SuccessfulRates,
+            result.AlreadyExistingRates,
             result.FailedRates,
             string.Join(", ", result.MissingCurrencies),
             result.DurationMs);

@@ -14,7 +14,7 @@ public sealed class SqliteImportHistoryStore : IImportHistoryStore
 {
     private const string Columns =
         "id, started_at_utc, duration_ms, trigger, user_name, environment, company, bank_module, mode, date_from, date_to, " +
-        "status, failure_kind, total_rates, successful_rates, failed_rates, valid_from_dates, missing_currencies, message";
+        "status, failure_kind, total_rates, successful_rates, failed_rates, valid_from_dates, missing_currencies, message, already_existing_rates";
 
     private readonly string _connectionString;
     private readonly SemaphoreSlim _initLock = new(1, 1);
@@ -40,10 +40,10 @@ public sealed class SqliteImportHistoryStore : IImportHistoryStore
         command.CommandText = """
             INSERT INTO import_runs (started_at_utc, duration_ms, trigger, user_name, environment, company, bank_module, mode,
                 date_from, date_to, status, failure_kind, total_rates, successful_rates, failed_rates,
-                valid_from_dates, missing_currencies, message, details_json)
+                valid_from_dates, missing_currencies, message, details_json, already_existing_rates)
             VALUES ($started, $duration, $trigger, $user, $environment, $company, $bank, $mode,
                 $from, $to, $status, $failure, $total, $successful, $failed,
-                $validFrom, $missing, $message, $details);
+                $validFrom, $missing, $message, $details, $existing);
             SELECT last_insert_rowid();
             """;
         command.Parameters.AddWithValue("$started", result.StartedAtUtc.ToString("O", CultureInfo.InvariantCulture));
@@ -65,6 +65,7 @@ public sealed class SqliteImportHistoryStore : IImportHistoryStore
         command.Parameters.AddWithValue("$missing", string.Join(",", result.MissingCurrencies));
         command.Parameters.AddWithValue("$message", (object?)result.Message ?? DBNull.Value);
         command.Parameters.AddWithValue("$details", JsonSerializer.Serialize(result.Dates, ImportConfigStore.JsonOptions));
+        command.Parameters.AddWithValue("$existing", result.AlreadyExistingRates);
 
         var id = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToInt64(id, CultureInfo.InvariantCulture);
@@ -148,6 +149,16 @@ public sealed class SqliteImportHistoryStore : IImportHistoryStore
                 CREATE INDEX IF NOT EXISTS ix_import_runs_company ON import_runs (company, environment, id);
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken);
+
+            // Columns added after the first release.
+            await using var columns = connection.CreateCommand();
+            columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('import_runs') WHERE name = 'already_existing_rates';";
+            if (Convert.ToInt64(await columns.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) == 0)
+            {
+                await using var alter = connection.CreateCommand();
+                alter.CommandText = "ALTER TABLE import_runs ADD COLUMN already_existing_rates INTEGER NOT NULL DEFAULT 0;";
+                await alter.ExecuteNonQueryAsync(cancellationToken);
+            }
             _initialized = true;
         }
         finally
@@ -182,7 +193,8 @@ public sealed class SqliteImportHistoryStore : IImportHistoryStore
                 FailedRates = reader.GetInt32(15),
                 ValidFromDates = SplitList(reader.GetString(16)),
                 MissingCurrencies = SplitList(reader.GetString(17)),
-                Message = reader.IsDBNull(18) ? null : reader.GetString(18)
+                Message = reader.IsDBNull(18) ? null : reader.GetString(18),
+                AlreadyExistingRates = reader.GetInt32(19)
             });
         }
 

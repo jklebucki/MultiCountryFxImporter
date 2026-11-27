@@ -80,6 +80,9 @@ public sealed class ImportRunResult
     public int TotalRates { get; set; }
     public int SuccessfulRates { get; set; }
     public int FailedRates { get; set; }
+
+    /// <summary>Rates IFS already had for that date (409 / FND_RECORD_EXIST); not overwritten and not an error.</summary>
+    public int AlreadyExistingRates { get; set; }
 }
 
 public sealed class ImportRateLine
@@ -104,6 +107,12 @@ public sealed class ImportDateResult
     public int Total { get; set; }
     public int Successful { get; set; }
     public int Failed { get; set; }
+
+    /// <summary>Currencies IFS already had for this date (not overwritten).</summary>
+    public int AlreadyExisting { get; set; }
+    public List<string> AlreadyExistingCurrencies { get; set; } = new();
+
+    /// <summary>Real errors only (existing rates are reported in <see cref="AlreadyExistingCurrencies"/>).</summary>
     public List<CurrencyRatesImportError> Errors { get; set; } = new();
     public List<string> Messages { get; set; } = new();
     public string? Error { get; set; }
@@ -127,6 +136,7 @@ public sealed class ImportHistoryEntry
     public int TotalRates { get; set; }
     public int SuccessfulRates { get; set; }
     public int FailedRates { get; set; }
+    public int AlreadyExistingRates { get; set; }
     public List<string> ValidFromDates { get; set; } = new();
     public List<string> MissingCurrencies { get; set; } = new();
     public string? Message { get; set; }
