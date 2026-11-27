@@ -152,6 +152,7 @@
                     <span v-if="env.test" class="text-xs" :class="env.test.success ? 'text-emerald-300' : 'text-rose-300'">
                         {{ env.test.message }}<span v-if="env.test.latencyMs !== undefined"> ({{ env.test.latencyMs }} ms)</span>
                     </span>
+                    <response-viewer :response="env.lastResponse" :label="'Last response – ' + (env.code || 'new environment')"></response-viewer>
                     <button class="px-3 py-1.5 rounded-lg border border-sky-500/60 text-sky-100 text-xs hover:bg-sky-500/20 transition disabled:opacity-40"
                             :disabled="!env.persisted || env.testing" :title="env.persisted ? 'Uses the saved settings' : 'Save the environment first'"
                             @@click="testConnection(env)">{{ env.testing ? "Testing…" : "Test connection" }}</button>
@@ -173,7 +174,7 @@
         <button class="px-5 py-2 rounded-lg border border-slate-600 text-slate-200 text-sm hover:bg-slate-800/50 transition" @@click="load">
             Discard changes
         </button>
-        <response-viewer :response="lastResponse"></response-viewer>
+        <response-viewer :response="lastResponse" label="Last save / load response"></response-viewer>
     </div>
 </div>
 
@@ -214,6 +215,7 @@
                         persisted,
                         testing: false,
                         test: null,
+                        lastResponse: null,
                         code: env.code || "",
                         displayName: env.displayName || "",
                         description: env.description || "",
@@ -313,7 +315,7 @@
                     try {
                         const response = await fetch(`/api/ifs-environments/${encodeURIComponent(env.code)}/test`, { method: "POST" });
                         const body = await this.fx.readJson(response);
-                        this.lastResponse = this.fx.toRecord(response, "POST");
+                        env.lastResponse = this.fx.toRecord(response, "POST");
                         env.test = response.ok ? body : { success: false, message: this.fx.errorText(body, response) };
                     } catch (error) {
                         env.test = { success: false, message: error.toString() };
