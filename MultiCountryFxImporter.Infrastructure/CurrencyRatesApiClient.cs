@@ -78,6 +78,41 @@ public class CurrencyRatesApiClient : ICurrencyRatesApiClient
         }
     }
 
+    public async Task<IfsCurrencyRate?> GetRateAsync(
+        string environment,
+        string company,
+        string currencyType,
+        string currencyCode,
+        DateOnly validFrom,
+        CancellationToken cancellationToken)
+    {
+        var target = await ResolveAsync(environment, cancellationToken);
+        using var timeout = CreateTimeout(target, cancellationToken);
+        var path = string.Join('/',
+            "api/CurrencyRates/get",
+            Uri.EscapeDataString(company),
+            Uri.EscapeDataString(currencyType),
+            Uri.EscapeDataString(currencyCode),
+            validFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            Uri.EscapeDataString(target.RemoteEnvironment));
+        using var response = await SendAsync(target, () => new HttpRequestMessage(HttpMethod.Get, target.Uri(path)), timeout.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        var content = await response.Content.ReadAsStringAsync(timeout.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"CurrencyRates API returned {(int)response.StatusCode}: {Truncate(content, 200)}", null, response.StatusCode);
+        }
+
+        return string.IsNullOrWhiteSpace(content)
+            ? null
+            : JsonSerializer.Deserialize<IfsCurrencyRate>(content, JsonOptions);
+    }
+
     public async Task<CurrencyRatesImportResponse> ImportRatesAsync(
         string environment,
         CurrencyRatesImportRequest request,

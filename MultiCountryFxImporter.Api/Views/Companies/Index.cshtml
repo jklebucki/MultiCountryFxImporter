@@ -76,11 +76,29 @@
                 <div class="md:col-span-4">
                     <label class="text-xs uppercase text-slate-400">Allowed IFS environments</label>
                     <div class="mt-2 flex flex-wrap gap-2">
-                        <label v-for="env in environments" :key="env"
-                               class="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-sm cursor-pointer"
-                               :class="profile.environments.includes(env) ? 'bg-indigo-500/20 border-indigo-400/60 text-white' : 'text-slate-300'">
-                            <input type="checkbox" class="accent-indigo-500" :value="env" v-model="profile.environments" />{{ env }}
-                        </label>
+                        <div v-for="env in environments" :key="env"
+                             class="inline-flex items-stretch rounded-lg border text-sm"
+                             :class="profile.environments.includes(env) ? 'bg-indigo-500/20 border-indigo-400/60 text-white' : 'border-slate-700 text-slate-300'">
+                            <label class="inline-flex items-center gap-2 pl-3 pr-2.5 py-1.5 cursor-pointer">
+                                <input type="checkbox" class="accent-indigo-500" :value="env" v-model="profile.environments" />{{ env }}
+                            </label>
+                            <span class="relative inline-flex group">
+                                <button type="button" v-on:click="openCheck(profile, env)" :disabled="!profile.company"
+                                        :aria-label="`Check currencies of ${profile.company || 'this company'} in ${env}`"
+                                        class="inline-flex items-center rounded-r-lg border-l px-2 text-slate-400 transition hover:bg-slate-800/70 hover:text-emerald-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 disabled:cursor-not-allowed disabled:opacity-40"
+                                        :class="profile.environments.includes(env) ? 'border-indigo-400/40' : 'border-slate-700'">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                                        <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path><path d="m8 11 2 2 4-4"></path>
+                                    </svg>
+                                </button>
+                                <span role="tooltip"
+                                      class="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-max max-w-[16rem] -translate-x-1/2 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-center text-xs leading-snug text-slate-100 opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                                    <template v-if="profile.company">Check {{ profile.company }} currencies in {{ env }}<span class="block text-slate-400">IFS setup and newest rates, read-only</span></template>
+                                    <template v-else>Enter the company code first</template>
+                                    <span class="absolute left-1/2 top-full -mt-1 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-slate-700 bg-slate-800"></span>
+                                </span>
+                            </span>
+                        </div>
                     </div>
                     <p class="mt-1 text-[11px] text-slate-500">None selected = all environments.</p>
                 </div>
@@ -112,6 +130,185 @@
         </button>
         <response-viewer :response="lastResponse"></response-viewer>
     </div>
+
+    <teleport to="body">
+        <div v-if="check.open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-6" v-on:click.self="closeCheck">
+            <div class="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-clip rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+                 role="dialog" aria-modal="true" aria-labelledby="check-title">
+                <!-- Header -->
+                <div class="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
+                    <div class="min-w-0">
+                        <p class="text-[11px] uppercase tracking-[0.25em] text-slate-400">Currency check · read-only</p>
+                        <h2 id="check-title" class="mt-1 flex flex-wrap items-center gap-2 text-xl font-semibold text-white">
+                            <span>{{ check.company }}</span>
+                            <span v-if="check.data?.companyDisplayName" class="text-base font-normal text-slate-300">{{ check.data.companyDisplayName }}</span>
+                            <span class="rounded-md border px-2 py-0.5 text-xs font-semibold"
+                                  :class="check.data?.isProduction ? 'border-rose-500/60 bg-rose-500/15 text-rose-100' : 'border-indigo-400/60 bg-indigo-500/20 text-indigo-100'">
+                                {{ check.environment }}<template v-if="check.data?.isProduction"> · production</template>
+                            </span>
+                        </h2>
+                        <p v-if="check.data" class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+                            <span>Bank <span class="text-slate-200">{{ check.data.bankModule }}</span><template v-if="check.data.bankDisplayName"> – {{ check.data.bankDisplayName }}</template></span>
+                            <span>Reference <span class="font-mono text-slate-200">{{ check.data.refCurrencyCode || "–" }}</span></span>
+                            <span>Rate type <span class="text-slate-200">{{ check.data.currencyType }}</span></span>
+                            <span>Table <span class="font-mono text-slate-200">{{ check.data.cTableNo }}</span></span>
+                            <span>Checked {{ fx.formatDateTime(check.data.checkedAtUtc) }}</span>
+                        </p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                        <button type="button" v-on:click="runCheck" :disabled="check.loading"
+                                class="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-slate-800 disabled:opacity-50">
+                            {{ check.loading ? "Checking…" : "Check again" }}
+                        </button>
+                        <button type="button" v-on:click="closeCheck" aria-label="Close"
+                                class="rounded-lg px-2 py-1 text-xl leading-none text-slate-400 transition hover:bg-slate-800 hover:text-white">×</button>
+                    </div>
+                </div>
+
+                <div class="flex-1 overflow-auto px-5 py-4">
+                    <!-- Loading -->
+                    <div v-if="check.loading && !check.data" class="flex flex-col items-center justify-center gap-3 py-16 text-sm text-slate-300">
+                        <span class="h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-indigo-400"></span>
+                        Reading the {{ check.company }} currencies and their newest rates from IFS {{ check.environment }}…
+                        <span class="text-xs text-slate-500">Each currency is looked up day by day, up to two weeks back. This takes a few seconds.</span>
+                    </div>
+
+                    <div v-if="check.error" class="rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">{{ check.error }}</div>
+
+                    <template v-if="check.data">
+                        <!-- Notices -->
+                        <div class="space-y-2">
+                            <div v-if="!check.data.profileEnabled" class="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                                The company profile is disabled: neither manual nor scheduled imports run for it.
+                            </div>
+                            <div v-if="!check.data.environmentAllowed" class="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                                {{ check.environment }} is not among the saved allowed environments of {{ check.company }}, so imports into it are rejected.
+                            </div>
+                            <div v-if="check.data.error" class="rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-xs text-rose-100">{{ check.data.error }}</div>
+                        </div>
+
+                        <!-- Summary -->
+                        <div class="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+                            <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+                                <p class="text-[11px] uppercase text-slate-400">Currencies in IFS</p>
+                                <p class="text-lg font-semibold text-white">{{ check.data.currencies.length }}</p>
+                                <p class="text-[11px] text-slate-500">{{ checkCounts.reference }} reference</p>
+                            </div>
+                            <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+                                <p class="text-[11px] uppercase text-slate-400">With rates</p>
+                                <p class="text-lg font-semibold text-emerald-200">{{ checkCounts.ok + checkCounts.warning }}</p>
+                                <p class="text-[11px] text-slate-500">of {{ checkCounts.importable }} importable</p>
+                            </div>
+                            <div class="rounded-xl border bg-slate-950/60 px-3 py-2" :class="checkCounts.missing ? 'border-slate-600' : 'border-slate-800'">
+                                <p class="text-[11px] uppercase text-slate-400">No rate</p>
+                                <p class="text-lg font-semibold" :class="checkCounts.missing ? 'text-slate-200' : 'text-slate-500'">{{ checkCounts.missing }}</p>
+                                <p class="text-[11px] text-slate-500">in {{ check.data.lookbackDays }} days</p>
+                            </div>
+                            <div class="rounded-xl border bg-slate-950/60 px-3 py-2" :class="checkCounts.warning + checkCounts.error ? 'border-amber-500/50' : 'border-slate-800'">
+                                <p class="text-[11px] uppercase text-slate-400">Need attention</p>
+                                <p class="text-lg font-semibold" :class="checkCounts.warning + checkCounts.error ? 'text-amber-200' : 'text-slate-500'">{{ checkCounts.warning + checkCounts.error }}</p>
+                                <p class="text-[11px] text-slate-500">{{ checkCounts.warning }} warning · {{ checkCounts.error }} error</p>
+                            </div>
+                            <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+                                <p class="text-[11px] uppercase text-slate-400">Newest rate</p>
+                                <p class="text-lg font-semibold text-white">{{ check.data.latestValidFrom ? formatDay(check.data.latestValidFrom) : "–" }}</p>
+                                <p class="text-[11px] text-slate-500">{{ check.data.latestValidFrom ? relativeDay(check.data.latestValidFrom) : "none found" }}</p>
+                            </div>
+                            <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+                                <p class="text-[11px] uppercase text-slate-400">Last import here</p>
+                                <template v-if="check.data.lastRun">
+                                    <p class="mt-1"><span :class="fx.statusBadge(check.data.lastRun.status)">{{ fx.statusLabel(check.data.lastRun.status) }}</span></p>
+                                    <p class="mt-1 text-[11px] text-slate-500">{{ fx.formatDateTime(check.data.lastRun.startedAtUtc) }} · {{ check.data.lastRun.trigger === "Scheduler" ? "worker" : (check.data.lastRun.user || "manual") }}</p>
+                                </template>
+                                <p v-else class="text-lg font-semibold text-slate-500">never</p>
+                            </div>
+                        </div>
+                        <p v-if="check.data.lastRun?.message" class="mt-2 truncate text-[11px] text-slate-500" :title="check.data.lastRun.message">Last import: {{ check.data.lastRun.message }}</p>
+
+                        <!-- Table -->
+                        <div v-if="check.data.currencies.length" class="mt-4">
+                            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-sm font-semibold text-white">Currencies and newest stored rates</p>
+                                <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                                    <input type="checkbox" class="accent-amber-500" v-model="check.onlyIssues" /> Only currencies without a rate or with warnings
+                                </label>
+                            </div>
+                            <div class="overflow-x-auto rounded-xl border border-slate-800">
+                                <table class="w-full text-left text-sm">
+                                    <thead class="whitespace-nowrap bg-slate-950 text-[11px] uppercase tracking-wide text-slate-400">
+                                        <tr>
+                                            <th class="w-8 px-3 py-2"></th>
+                                            <th class="px-3 py-2">Currency</th>
+                                            <th class="px-3 py-2">IFS setup</th>
+                                            <th class="px-3 py-2">Valid from</th>
+                                            <th class="px-3 py-2 text-right">Stored rate</th>
+                                            <th class="px-3 py-2 text-right">1 unit =</th>
+                                            <th class="px-3 py-2">Table</th>
+                                            <th class="px-3 py-2">Notes</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-800/80">
+                                        <tr v-for="line in visibleCheckLines" :key="line.currencyCode"
+                                            :class="line.status === 'Reference' ? 'bg-slate-950/40 text-slate-400' : 'hover:bg-slate-800/30'">
+                                            <td class="px-3 py-2 align-top">
+                                                <span class="mt-1 inline-block h-2.5 w-2.5 rounded-full" :class="statusDot(line.status)" :title="statusText(line.status)"></span>
+                                            </td>
+                                            <td class="px-3 py-2 align-top">
+                                                <span class="font-mono font-semibold text-white">{{ line.currencyCode }}</span>
+                                                <span v-if="line.description" class="block text-xs text-slate-400">{{ line.description }}</span>
+                                            </td>
+                                            <td class="px-3 py-2 align-top text-xs text-slate-300">
+                                                <span class="whitespace-nowrap">per {{ fx.formatRate(line.convFactor) }}</span>
+                                                <span v-if="line.decimalsInRate !== null && line.decimalsInRate !== undefined" class="whitespace-nowrap text-slate-500"> · {{ line.decimalsInRate }} dec.</span>
+                                                <span v-if="line.inverted" class="ml-1 rounded border border-sky-500/50 bg-sky-500/10 px-1 py-px text-[10px] font-semibold uppercase text-sky-200" title="IFS stores this currency as an inverted (indirect) quotation">inverted</span>
+                                            </td>
+                                            <template v-if="line.latestRate">
+                                                <td class="whitespace-nowrap px-3 py-2 align-top">
+                                                    <span class="text-slate-100">{{ formatDay(line.latestRate.validFrom) }}</span>
+                                                    <span class="block text-xs text-slate-500">{{ relativeDay(line.latestRate.validFrom) }}</span>
+                                                </td>
+                                                <td class="whitespace-nowrap px-3 py-2 text-right align-top font-mono text-slate-100">
+                                                    {{ fx.formatRate(line.latestRate.currencyRate) }}
+                                                    <span class="block text-xs font-sans text-slate-500">for {{ fx.formatRate(line.latestRate.convFactor) }} {{ line.currencyCode }}</span>
+                                                </td>
+                                                <td class="whitespace-nowrap px-3 py-2 text-right align-top font-mono text-slate-200">
+                                                    {{ line.ratePerUnit !== null && line.ratePerUnit !== undefined ? fx.formatRate(line.ratePerUnit) : "–" }}
+                                                    <span class="block text-xs font-sans text-slate-500">{{ line.latestRate.refCurrencyCode || check.data.refCurrencyCode }}</span>
+                                                </td>
+                                                <td class="px-3 py-2 align-top font-mono text-xs text-slate-300">{{ line.latestRate.cTableNo || "–" }}</td>
+                                            </template>
+                                            <td v-else colspan="4" class="px-3 py-2 align-top text-xs text-slate-500">
+                                                <template v-if="line.status === 'Reference'">Reference currency of the company – IFS keeps no rate for it.</template>
+                                                <template v-else-if="line.status === 'Missing'">No rate since {{ formatDay(lookbackStart) }}.</template>
+                                                <template v-else>–</template>
+                                            </td>
+                                            <td class="px-3 py-2 align-top text-xs">
+                                                <p v-if="line.status === 'Ok'" class="text-emerald-300/90">OK</p>
+                                                <p v-if="line.status === 'Missing'" class="text-slate-400">{{ check.data.bankModule }} may not publish {{ line.currencyCode }}, or it was never imported.</p>
+                                                <p v-if="line.error" class="text-rose-200">{{ line.error }}</p>
+                                                <p v-for="warning in line.warnings" :key="warning" class="text-amber-200">{{ warning }}</p>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="!visibleCheckLines.length">
+                                            <td colspan="8" class="px-3 py-6 text-center text-sm text-emerald-200">All currencies have a current rate without warnings.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div v-if="check.data" class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-800 px-5 py-2.5 text-[11px] text-slate-500">
+                    <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>rate found</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-amber-400"></span>warning</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-slate-500"></span>no rate</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-rose-500"></span>read error</span>
+                    <span class="ml-auto">Searched {{ formatDay(lookbackStart) }} – {{ formatDay(check.data.searchedUntil) }}. Nothing is changed in IFS.</span>
+                </div>
+            </div>
+        </div>
+    </teleport>
 </div>
 
 @section Scripts {
@@ -132,13 +329,113 @@
                     savedAt: null,
                     lastResponse: null,
                     loading: true,
-                    saving: false
+                    saving: false,
+                    check: {
+                        open: false,
+                        loading: false,
+                        company: "",
+                        environment: "",
+                        data: null,
+                        error: null,
+                        onlyIssues: false,
+                        requestId: 0
+                    }
                 };
             },
+            computed: {
+                checkCounts() {
+                    const lines = this.check.data?.currencies || [];
+                    const count = status => lines.filter(line => line.status === status).length;
+                    return {
+                        ok: count("Ok"),
+                        warning: count("Warning"),
+                        missing: count("Missing"),
+                        error: count("Error"),
+                        reference: count("Reference"),
+                        importable: lines.length - count("Reference")
+                    };
+                },
+                visibleCheckLines() {
+                    const lines = this.check.data?.currencies || [];
+                    if (!this.check.onlyIssues) return lines;
+                    return lines.filter(line => line.status === "Warning" || line.status === "Missing" || line.status === "Error");
+                },
+                lookbackStart() {
+                    const data = this.check.data;
+                    if (!data?.searchedUntil) return null;
+                    const start = this.parseDay(data.searchedUntil);
+                    start.setDate(start.getDate() - (data.lookbackDays - 1));
+                    return start;
+                }
+            },
             async mounted() {
+                this.onCheckKey = event => { if (event.key === "Escape" && this.check.open) this.closeCheck(); };
+                window.addEventListener("keydown", this.onCheckKey);
                 await this.load();
             },
+            beforeUnmount() {
+                window.removeEventListener("keydown", this.onCheckKey);
+            },
             methods: {
+                openCheck(profile, environment) {
+                    const company = (profile.company || "").trim().toUpperCase();
+                    if (!company) return;
+                    Object.assign(this.check, { open: true, company, environment, data: null, error: null, onlyIssues: false });
+                    this.runCheck();
+                },
+                closeCheck() {
+                    this.check.open = false;
+                    this.check.requestId++;
+                    this.check.loading = false;
+                },
+                async runCheck() {
+                    const requestId = ++this.check.requestId;
+                    this.check.loading = true;
+                    this.check.error = null;
+                    try {
+                        const url = `/api/company-profiles/${encodeURIComponent(this.check.company)}/currency-check/${encodeURIComponent(this.check.environment)}`;
+                        const response = await fetch(url);
+                        const body = await this.fx.readJson(response);
+                        if (requestId !== this.check.requestId) return;
+                        // Shown by the page's "Last API response" button next to Save.
+                        this.lastResponse = this.fx.toRecord(response, "GET");
+                        if (!response.ok) {
+                            this.check.data = null;
+                            this.check.error = this.fx.errorText(body, response);
+                            return;
+                        }
+                        this.check.data = body;
+                    } catch (error) {
+                        if (requestId === this.check.requestId) this.check.error = error.toString();
+                    } finally {
+                        if (requestId === this.check.requestId) this.check.loading = false;
+                    }
+                },
+                parseDay(value) {
+                    if (value instanceof Date) return new Date(value.getTime());
+                    const [year, month, day] = String(value).split("-").map(Number);
+                    return new Date(year, month - 1, day);
+                },
+                formatDay(value) {
+                    if (!value) return "–";
+                    return this.parseDay(value).toLocaleDateString(undefined, { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+                },
+                relativeDay(value) {
+                    const reference = this.check.data?.searchedUntil;
+                    if (!value || !reference) return "";
+                    const days = Math.round((this.parseDay(reference) - this.parseDay(value)) / 86400000);
+                    if (days <= 0) return "today";
+                    if (days === 1) return "yesterday";
+                    return `${days} days ago`;
+                },
+                statusDot(status) {
+                    const map = { Ok: "bg-emerald-400", Warning: "bg-amber-400", Missing: "bg-slate-500", Error: "bg-rose-500", Reference: "bg-slate-700 ring-1 ring-slate-500" };
+                    return map[status] || "bg-slate-500";
+                },
+                statusText(status) {
+                    const map = { Ok: "Rate found", Warning: "Rate found, with warnings", Missing: "No rate in the searched period", Error: "Could not read the rate", Reference: "Reference currency" };
+                    return map[status] || status;
+                },
                 toEditable(profile) {
                     return {
                         key: nextKey++,

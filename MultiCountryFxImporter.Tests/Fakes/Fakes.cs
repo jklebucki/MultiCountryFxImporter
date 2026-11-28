@@ -94,6 +94,29 @@ public sealed class FakeApiClient : ICurrencyRatesApiClient
         return Task.FromResult<IReadOnlyList<CompanyCurrencyDefinition>>(Currencies);
     }
 
+    /// <summary>Stored rates by (currency, ValidFrom); a missing key is a 404 (null).</summary>
+    public Dictionary<(string Currency, DateOnly ValidFrom), IfsCurrencyRate> StoredRates { get; } = new();
+
+    /// <summary>Currencies whose rate lookup throws, to simulate a failing API.</summary>
+    public HashSet<string> FailingRateCurrencies { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public List<(string Environment, string Company, string CurrencyType, string Currency, DateOnly ValidFrom)> RateRequests { get; } = new();
+
+    public Task<IfsCurrencyRate?> GetRateAsync(string environment, string company, string currencyType, string currencyCode, DateOnly validFrom, CancellationToken cancellationToken)
+    {
+        lock (RateRequests)
+        {
+            RateRequests.Add((environment, company, currencyType, currencyCode, validFrom));
+        }
+
+        if (FailingRateCurrencies.Contains(currencyCode))
+        {
+            throw new HttpRequestException("CurrencyRates API returned 500: boom");
+        }
+
+        return Task.FromResult(StoredRates.TryGetValue((currencyCode, validFrom), out var rate) ? rate : null);
+    }
+
     public Task<CurrencyRatesImportResponse> ImportRatesAsync(string environment, CurrencyRatesImportRequest request, CancellationToken cancellationToken)
     {
         ImportRequests.Add((environment, request));
@@ -145,8 +168,14 @@ public sealed class FakeHistoryStore : IImportHistoryStore
         return Task.FromResult((long)Added.Count);
     }
 
+    /// <summary>Stored runs, newest first, returned by <see cref="GetRecentAsync"/>.</summary>
+    public List<ImportHistoryEntry> Recent { get; } = new();
+
     public Task<IReadOnlyList<ImportHistoryEntry>> GetRecentAsync(string? company, int take, CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyList<ImportHistoryEntry>>(Array.Empty<ImportHistoryEntry>());
+        => Task.FromResult<IReadOnlyList<ImportHistoryEntry>>(Recent
+            .Where(run => string.IsNullOrWhiteSpace(company) || string.Equals(run.Company, company, StringComparison.OrdinalIgnoreCase))
+            .Take(take)
+            .ToList());
 
     public Task<IReadOnlyList<ImportHistoryEntry>> GetLatestPerCompanyAsync(CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<ImportHistoryEntry>>(Array.Empty<ImportHistoryEntry>());

@@ -46,6 +46,29 @@ public partial class CompanyProfilesController : ControllerBase
         return Ok(new CompanyProfilesResponse(saved.CompanyProfiles, false));
     }
 
+    /// <summary>
+    /// Read-only check of the saved company's currency setup in one IFS environment and of its newest stored rates.
+    /// </summary>
+    [HttpGet("{company}/currency-check/{environment}")]
+    [Authorize(Roles = "Admin,PowerAdmin")]
+    public async Task<ActionResult<CompanyCurrencyCheckResult>> CurrencyCheck(
+        string company,
+        string environment,
+        [FromServices] ICompanyCurrencyCheckService checkService,
+        CancellationToken cancellationToken)
+    {
+        var result = await checkService.CheckAsync(company, environment, cancellationToken);
+        if (result is null)
+        {
+            return NotFound(new
+            {
+                message = $"Company '{company}' or environment '{environment}' is not saved. Save the company first, then run the check."
+            });
+        }
+
+        return Ok(result);
+    }
+
     private List<string> Validate(IReadOnlyList<CompanyImportProfile> profiles, WorkerScheduleFile current)
     {
         var schedule = current.WorkerSchedule.Environments;

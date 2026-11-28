@@ -161,6 +161,7 @@ builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProv
 builder.Services.AddScoped<IBankCurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<BnrImporter>());
 builder.Services.AddScoped<ICurrencyImporterResolver, CurrencyImporterResolver>();
 builder.Services.AddScoped<ICurrencyRatesImportService, CurrencyRatesImportService>();
+builder.Services.AddScoped<ICompanyCurrencyCheckService, CompanyCurrencyCheckService>();
 builder.Services.AddScoped<ICurrencyImporter>(serviceProvider => serviceProvider.GetRequiredService<ICurrencyImporterResolver>().Resolve(null));
 
 var app = builder.Build();
