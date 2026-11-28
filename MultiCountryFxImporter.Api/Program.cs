@@ -171,6 +171,9 @@ app.UseSwaggerUI();
 
 app.UseHttpsRedirection();
 
+// favicon.svg / favicon.ico / apple-touch-icon.png from wwwroot; served before authentication on purpose.
+app.UseStaticFiles();
+
 app.UseRouting();
 app.UseAuthentication();
 app.Use(async (context, next) =>

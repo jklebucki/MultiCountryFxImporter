@@ -1,3 +1,5 @@
+<img src="MultiCountryFxImporter.Api/wwwroot/favicon.svg" alt="MultiCountryFxImporter logo" width="72" height="72" align="right" />
+
 # MultiCountry FX Importer
 
 [ ![.NET](https://img.shields.io/badge/.NET-8.0-blue)](https://dotnet.microsoft.com/)
