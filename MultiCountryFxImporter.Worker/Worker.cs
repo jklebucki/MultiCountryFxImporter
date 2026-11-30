@@ -14,27 +14,33 @@ namespace MultiCountryFxImporter.Worker;
 public class Worker : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(1);
 
     private readonly ILogger<Worker> _logger;
     private readonly IServiceProvider _serviceProvider;
     private readonly IImportConfigStore _configStore;
     private readonly WorkerOptions _workerOptions;
     private readonly IWorkerRunStateStore _stateStore;
+    private readonly IWorkerHeartbeatStore? _heartbeatStore;
     private readonly Dictionary<string, DateOnly> _lastRunDates = new(StringComparer.OrdinalIgnoreCase);
     private string? _lastConfigError;
+    private DateTime _lastHeartbeatUtc = DateTime.MinValue;
+    private bool _heartbeatFailed;
 
     public Worker(
         ILogger<Worker> logger,
         IServiceProvider serviceProvider,
         IImportConfigStore configStore,
         IOptions<WorkerOptions> workerOptions,
-        IWorkerRunStateStore stateStore)
+        IWorkerRunStateStore stateStore,
+        IWorkerHeartbeatStore? heartbeatStore = null)
     {
         _logger = logger;
         _serviceProvider = serviceProvider;
         _configStore = configStore;
         _workerOptions = workerOptions.Value;
         _stateStore = stateStore;
+        _heartbeatStore = heartbeatStore;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -47,6 +53,7 @@ public class Worker : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            await WriteHeartbeatAsync(stoppingToken);
             try
             {
                 await RunDueEntriesAsync(stoppingToken);
@@ -61,6 +68,31 @@ public class Worker : BackgroundService
             }
 
             await Task.Delay(PollInterval, stoppingToken);
+        }
+    }
+
+    /// <summary>Liveness signal for the API (daily report, service status); at most once a minute.</summary>
+    private async Task WriteHeartbeatAsync(CancellationToken stoppingToken)
+    {
+        var now = DateTime.UtcNow;
+        if (_heartbeatStore is null || now - _lastHeartbeatUtc < HeartbeatInterval)
+        {
+            return;
+        }
+
+        try
+        {
+            await _heartbeatStore.WriteAsync(now, stoppingToken);
+            _lastHeartbeatUtc = now;
+            _heartbeatFailed = false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (!_heartbeatFailed)
+            {
+                _heartbeatFailed = true;
+                _logger.LogWarning(ex, "Cannot write the worker heartbeat.");
+            }
         }
     }
 

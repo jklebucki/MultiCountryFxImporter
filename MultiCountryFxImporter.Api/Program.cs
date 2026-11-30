@@ -8,6 +8,7 @@ using MultiCountryFxImporter.Api;
 using MultiCountryFxImporter.Api.Data;
 using MultiCountryFxImporter.Api.Models;
 using MultiCountryFxImporter.Api.Services;
+using MultiCountryFxImporter.Api.Services.Email;
 using MultiCountryFxImporter.Core.Interfaces;
 using MultiCountryFxImporter.Infrastructure;
 using MultiCountryFxImporter.MnbClient;
@@ -79,6 +80,15 @@ builder.Services.AddSingleton<ISecretProtector>(_ => new DataProtectionSecretPro
 builder.Services.AddSingleton<IfsAccessTokenCache>();
 builder.Services.AddSingleton<IImportHistoryStore>(_ => new SqliteImportHistoryStore(importHistoryDbPath));
 builder.Services.AddSingleton<BankStatusService>();
+
+// E-mail: SMTP settings and the daily report (Admin → E-mail), stored in importer.db; the SMTP password is encrypted
+// with the same key ring as the IFS secrets. The Worker writes a heartbeat there that the report checks.
+builder.Services.AddSingleton<IEmailNotificationSettingsStore>(_ => new SqliteEmailNotificationSettingsStore(importerDbPath));
+builder.Services.AddSingleton<IWorkerHeartbeatStore>(_ => new SqliteWorkerHeartbeatStore(importerDbPath));
+builder.Services.AddSingleton<SmtpMailer>();
+builder.Services.AddSingleton<DailyReportBuilder>();
+builder.Services.AddSingleton<DailyReportService>();
+builder.Services.AddHostedService<DailyReportScheduler>();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {

@@ -179,6 +179,13 @@ public sealed class FakeHistoryStore : IImportHistoryStore
 
     public Task<IReadOnlyList<ImportHistoryEntry>> GetLatestPerCompanyAsync(CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<ImportHistoryEntry>>(Array.Empty<ImportHistoryEntry>());
+
+    public Task<IReadOnlyList<ImportHistoryEntry>> GetSinceAsync(DateTime sinceUtc, int take, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<ImportHistoryEntry>>(Recent
+            .Where(run => run.StartedAtUtc >= sinceUtc)
+            .OrderBy(run => run.StartedAtUtc)
+            .Take(take)
+            .ToList());
 }
 
 /// <summary>Temporary directory deleted after the test.</summary>

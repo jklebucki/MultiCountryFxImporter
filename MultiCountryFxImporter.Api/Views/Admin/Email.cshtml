@@ -1,0 +1,488 @@
+@{
+    ViewData["Title"] = "E-mail & Daily Report";
+}
+
+<partial name="~/Views/Admin/_AdminTabs.cshtml" />
+
+<div id="app" v-cloak>
+    <header class="mb-8">
+        <h1 class="text-4xl md:text-5xl font-semibold text-white">E-mail &amp; daily report</h1>
+        <p class="text-slate-300 mt-3 max-w-3xl">
+            SMTP server used for all e-mails of the application (daily report, password reset) and the daily report:
+            a summary of the previous import cycle and the current state of the services, sent every day to the recipients below.
+            The subject starts with <code class="text-rose-200">ERRORS</code> only when something needs attention.
+        </p>
+    </header>
+
+    <div v-if="loadError" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">{{ loadError }}</div>
+    <div v-if="errors.length" class="mb-6 rounded-xl border border-rose-500/50 bg-rose-500/10 p-4 text-sm text-rose-100">
+        <p class="font-semibold mb-1">Not saved:</p>
+        <p v-for="error in errors" :key="error">{{ error }}</p>
+    </div>
+    <div v-if="savedAt" class="mb-6 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">
+        Saved {{ savedAt }}.
+    </div>
+    <div v-if="usingLegacy" class="mb-6 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">
+        Password-reset e-mails currently use the <code>Smtp</code> section of appsettings. Once an SMTP server is saved here,
+        these settings are used instead.
+    </div>
+
+    <!-- Last delivery -->
+    <section v-if="!loading" class="mb-6 rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+        <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div class="min-w-0">
+                <p class="text-xs uppercase tracking-wide text-slate-400">Daily report</p>
+                <p class="mt-1 text-lg font-semibold" :class="settings.dailyReportEnabled ? 'text-emerald-200' : 'text-slate-300'">
+                    {{ settings.dailyReportEnabled ? `Enabled – every day at ${settings.dailyReportTime}` : "Disabled" }}
+                </p>
+                <p class="text-xs text-slate-400 mt-1">Server time {{ serverTimeNow }} · {{ serverTimeZone }}</p>
+            </div>
+            <div v-if="state.lastDelivery" class="md:text-right min-w-0">
+                <p class="text-xs uppercase tracking-wide text-slate-400">Last report ({{ state.lastDelivery.manual ? "sent manually" : "scheduled" }})</p>
+                <p class="mt-1 text-sm">
+                    <span :class="fx.statusBadge(state.lastDelivery.success ? 'Success' : 'Failed')">{{ state.lastDelivery.success ? "Sent" : "Failed" }}</span>
+                    <span class="ml-2 text-slate-300">{{ fx.formatDateTime(state.lastDelivery.attemptedAtUtc) }}</span>
+                </p>
+                <p v-if="state.lastDelivery.subject" class="mt-1 text-sm text-slate-200 truncate" :title="state.lastDelivery.subject">{{ state.lastDelivery.subject }}</p>
+                <p v-if="!state.lastDelivery.success && state.lastDelivery.message" class="mt-1 text-xs text-rose-200 break-words">{{ state.lastDelivery.message }}</p>
+            </div>
+            <p v-else class="text-sm text-slate-400">No report sent yet.</p>
+        </div>
+    </section>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+        <!-- SMTP -->
+        <section class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+            <h2 class="text-xl font-semibold text-white">SMTP server</h2>
+            <div class="mt-4 grid gap-4 md:grid-cols-6">
+                <div class="md:col-span-4">
+                    <label class="text-xs uppercase text-slate-400">Server</label>
+                    <input v-model.trim="settings.host" placeholder="smtp.example.com" autocomplete="off"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Port</label>
+                    <input v-model.number="settings.port" type="number" min="1" max="65535"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-4">
+                    <label class="text-xs uppercase text-slate-400">Encryption</label>
+                    <select v-model="settings.security" @@change="suggestPort"
+                            class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                        <option v-for="option in securityOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                    </select>
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Timeout (s)</label>
+                    <input v-model.number="settings.timeoutSeconds" type="number" min="5" max="300"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-3">
+                    <label class="text-xs uppercase text-slate-400">Username</label>
+                    <input v-model.trim="settings.username" placeholder="empty = no authentication" autocomplete="off"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-3">
+                    <label class="text-xs uppercase text-slate-400">Password</label>
+                    <input v-model="password" type="password" autocomplete="new-password"
+                           :placeholder="settings.hasPassword && !clearPassword ? '•••••• (stored – type to replace)' : 'not set'"
+                           :disabled="clearPassword"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm disabled:opacity-50" />
+                    <label v-if="settings.hasPassword" class="mt-1 inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                        <input type="checkbox" v-model="clearPassword" class="accent-rose-500" /> Remove stored password
+                    </label>
+                </div>
+                <div class="md:col-span-6">
+                    <label class="inline-flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                        <input type="checkbox" v-model="settings.allowInvalidCertificate" class="accent-amber-500 h-4 w-4" />
+                        Accept invalid / self-signed TLS certificates
+                    </label>
+                    <p v-if="settings.allowInvalidCertificate" class="text-xs text-amber-200 mt-1">
+                        Only for internal relays with a self-signed certificate: the server identity is not verified.
+                    </p>
+                </div>
+            </div>
+
+            <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-slate-300">Sender</h3>
+            <div class="mt-3 grid gap-4 md:grid-cols-2">
+                <div>
+                    <label class="text-xs uppercase text-slate-400">From address</label>
+                    <input v-model.trim="settings.fromAddress" type="email" placeholder="fx-importer@example.com"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label class="text-xs uppercase text-slate-400">From name</label>
+                    <input v-model="settings.fromName" placeholder="FX Importer"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Reply-To (optional)</label>
+                    <input v-model.trim="settings.replyTo" type="email" placeholder="it-support@example.com"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+            </div>
+            <p v-if="senderDomainWarning" class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100">{{ senderDomainWarning }}</p>
+            <details class="mt-4 text-xs text-slate-400">
+                <summary class="cursor-pointer text-slate-300">Deliverability (keeping the report out of the spam folder)</summary>
+                <ul class="mt-2 list-disc space-y-1 pl-5">
+                    <li>Send through the company mail server with authentication, from an address in a domain you own.</li>
+                    <li>The From address should be the account you log in with (or one it may send as).</li>
+                    <li>The sender domain needs SPF, DKIM and DMARC records that cover this server – they matter more than the message content.</li>
+                    <li>The report itself is built for good reputation: text + HTML alternative, no images or scripts, a Message-ID in the sender domain,
+                        <code>Auto-Submitted</code> header (no out-of-office replies).</li>
+                    <li>Send a test message and check that it arrives in the inbox; add the sender to the safe senders list if needed.</li>
+                </ul>
+            </details>
+        </section>
+
+        <!-- Daily report -->
+        <section class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+            <div class="flex items-center justify-between gap-4">
+                <h2 class="text-xl font-semibold text-white">Daily report</h2>
+                <label class="inline-flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                    <input type="checkbox" v-model="settings.dailyReportEnabled" class="accent-emerald-500 h-4 w-4" /> Send every day
+                </label>
+            </div>
+            <div class="mt-4 grid gap-4 md:grid-cols-6">
+                <div class="md:col-span-2">
+                    <label class="text-xs uppercase text-slate-400">Time (server)</label>
+                    <input v-model="settings.dailyReportTime" type="time"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-4">
+                    <label class="text-xs uppercase text-slate-400">Installation name (subject and header)</label>
+                    <input v-model="settings.instanceName" placeholder="FX Importer" maxlength="60"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-6">
+                    <label class="text-xs uppercase text-slate-400">Application URL (optional, “Open the dashboard” link)</label>
+                    <input v-model.trim="settings.applicationUrl" type="url" placeholder="https://fx-importer.example.com"
+                           class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div class="md:col-span-6">
+                    <label class="text-xs uppercase text-slate-400">Recipients (one per line, or separated by comma / semicolon)</label>
+                    <textarea v-model="recipientsText" rows="5" spellcheck="false" placeholder="operator@example.com&#10;finance-it@example.com"
+                              class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono"></textarea>
+                    <div class="mt-2 flex flex-wrap gap-1.5">
+                        <span v-for="recipient in parsedRecipients" :key="recipient.address"
+                              class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs"
+                              :class="recipient.valid ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100' : 'border-rose-500/50 bg-rose-500/10 text-rose-100'"
+                              :title="recipient.valid ? '' : 'Not a valid e-mail address'">
+                            {{ recipient.address }}
+                        </span>
+                        <span v-if="parsedRecipients.length === 0" class="text-xs text-slate-500">No recipients.</span>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs text-slate-400 space-y-1">
+                <p><span class="text-slate-200 font-semibold">Contents:</span> every scheduled company × environment pair with the result of its previous run
+                    (missed runs included), manual imports of the last 24 hours, Worker heartbeat, bank sources and IFS CurrencyRates API status.</p>
+                <p><span class="text-slate-200 font-semibold">Subject with errors:</span> <code class="text-rose-200">ERRORS (2) | {{ instanceLabel }} daily import report 2026-01-15</code></p>
+                <p><span class="text-slate-200 font-semibold">Subject without errors:</span> <code class="text-emerald-200">{{ instanceLabel }} daily import report 2026-01-15 | all OK</code></p>
+                <p>Errors: failed, partial or missed scheduled imports, Worker not running, a bank source or IFS environment unavailable.
+                    If the time has already passed today when the report is enabled, today's report is sent right away. A failed send is retried twice, 10 minutes apart.</p>
+            </div>
+        </section>
+    </div>
+
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+        <button class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition disabled:opacity-50"
+                :disabled="saving || loading" @@click="save">
+            {{ saving ? "Saving…" : "Save" }}
+        </button>
+        <button class="px-4 py-2 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-50"
+                :disabled="saving || loading" @@click="load">
+            Discard changes
+        </button>
+        <response-viewer :response="lastResponse" label="Last save / load response"></response-viewer>
+        <span v-if="dirty" class="text-xs text-amber-200">Unsaved changes – tests and reports use the saved settings.</span>
+    </div>
+
+    <!-- Actions -->
+    <section class="mt-8 grid gap-6 lg:grid-cols-2">
+        <div class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+            <h2 class="text-lg font-semibold text-white">Test the SMTP settings</h2>
+            <p class="text-sm text-slate-400 mt-1">Sends a short test message with the saved settings.</p>
+            <div class="mt-4 flex flex-col gap-3 sm:flex-row">
+                <input v-model.trim="testTo" type="email" placeholder="recipient@example.com"
+                       class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+                <button class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold transition disabled:opacity-50"
+                        :disabled="testing || dirty || !savedSmtp" @@click="sendTest">
+                    {{ testing ? "Sending…" : "Send test" }}
+                </button>
+            </div>
+            <p v-if="testResult" class="mt-3 text-sm break-words" :class="testResult.success ? 'text-emerald-200' : 'text-rose-200'">{{ testResult.message }}</p>
+        </div>
+        <div class="rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+            <h2 class="text-lg font-semibold text-white">Daily report</h2>
+            <p class="text-sm text-slate-400 mt-1">Preview the report as it would be sent now, or send it to the recipients immediately (the daily schedule is not changed).</p>
+            <div class="mt-4 flex flex-wrap gap-3">
+                <button class="px-4 py-2 rounded-lg border border-indigo-400/60 text-indigo-100 hover:bg-indigo-500/20 transition disabled:opacity-50"
+                        :disabled="previewing" @@click="loadPreview">
+                    {{ previewing ? "Building…" : "Preview" }}
+                </button>
+                <button class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold transition disabled:opacity-50"
+                        :disabled="sendingReport || dirty || !savedSmtp || savedRecipientCount === 0" @@click="sendReport">
+                    {{ sendingReport ? "Sending…" : `Send now to ${savedRecipientCount} recipient(s)` }}
+                </button>
+            </div>
+            <p v-if="reportResult" class="mt-3 text-sm break-words" :class="reportResult.success ? 'text-emerald-200' : 'text-rose-200'">{{ reportResult.message }}</p>
+        </div>
+    </section>
+
+    <section v-if="preview" class="mt-8 rounded-2xl border border-slate-700/60 bg-slate-900/70 p-5">
+        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div class="min-w-0">
+                <p class="text-xs uppercase tracking-wide text-slate-400">Subject</p>
+                <p class="mt-1 font-mono text-sm break-words" :class="preview.errorCount > 0 ? 'text-rose-200' : 'text-emerald-200'">{{ preview.subject }}</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button class="rounded-lg border px-3 py-1.5 text-xs transition"
+                        :class="previewMode === 'html' ? 'border-indigo-400/70 bg-indigo-500/20 text-white' : 'border-slate-600 text-slate-300 hover:bg-slate-800'"
+                        @@click="previewMode = 'html'">HTML</button>
+                <button class="rounded-lg border px-3 py-1.5 text-xs transition"
+                        :class="previewMode === 'text' ? 'border-indigo-400/70 bg-indigo-500/20 text-white' : 'border-slate-600 text-slate-300 hover:bg-slate-800'"
+                        @@click="previewMode = 'text'">Plain text</button>
+                <button class="rounded-lg px-2 py-1 text-lg leading-none text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close preview" @@click="preview = null">×</button>
+            </div>
+        </div>
+        <iframe v-if="previewMode === 'html'" :srcdoc="preview.html" sandbox="" title="Report preview"
+                class="mt-4 w-full rounded-xl border border-slate-700 bg-white" style="height: 900px;"></iframe>
+        <pre v-else class="mt-4 max-h-[900px] overflow-auto whitespace-pre-wrap rounded-xl border border-slate-700 bg-slate-950 p-4 font-mono text-xs text-slate-200">{{ preview.text }}</pre>
+    </section>
+</div>
+
+@section Scripts {
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script>
+        const { createApp } = Vue;
+        const emailPattern = /^[^@@\s,;]+@@[^@@\s,;]+$/;
+        const emptySettings = () => ({
+            host: "", port: 587, security: "StartTls", allowInvalidCertificate: false, username: "", hasPassword: false,
+            fromAddress: "", fromName: "FX Importer", replyTo: "", timeoutSeconds: 30,
+            dailyReportEnabled: false, dailyReportTime: "07:00", recipients: [], instanceName: "FX Importer", applicationUrl: ""
+        });
+        createApp({
+            data() {
+                return {
+                    fx: window.fxUi,
+                    loading: true,
+                    saving: false,
+                    loadError: null,
+                    errors: [],
+                    savedAt: null,
+                    lastResponse: null,
+                    settings: emptySettings(),
+                    saved: null,
+                    recipientsText: "",
+                    password: "",
+                    clearPassword: false,
+                    state: {},
+                    serverTimeZone: "",
+                    serverTimeNow: "",
+                    usingLegacy: false,
+                    testTo: "",
+                    testing: false,
+                    testResult: null,
+                    sendingReport: false,
+                    reportResult: null,
+                    previewing: false,
+                    preview: null,
+                    previewMode: "html",
+                    securityOptions: [
+                        { value: "StartTls", label: "STARTTLS (required) – port 587" },
+                        { value: "SslOnConnect", label: "SSL/TLS on connect – port 465" },
+                        { value: "Auto", label: "Automatic (TLS when offered)" },
+                        { value: "None", label: "None – unencrypted (internal relay, port 25)" }
+                    ]
+                };
+            },
+            computed: {
+                parsedRecipients() {
+                    const seen = new Set();
+                    return this.recipientsText
+                        .split(/[\s,;]+/)
+                        .map(value => value.trim())
+                        .filter(value => value && !seen.has(value.toLowerCase()) && seen.add(value.toLowerCase()))
+                        .map(address => ({ address, valid: emailPattern.test(address) }));
+                },
+                instanceLabel() {
+                    return (this.settings.instanceName || "").trim() || "FX Importer";
+                },
+                senderDomainWarning() {
+                    const from = (this.settings.fromAddress || "").toLowerCase();
+                    const user = (this.settings.username || "").toLowerCase();
+                    if (!from.includes("@@") || !user.includes("@@")) return null;
+                    const fromDomain = from.split("@@").pop();
+                    const userDomain = user.split("@@").pop();
+                    return fromDomain !== userDomain
+                        ? `The sender domain (${fromDomain}) differs from the login domain (${userDomain}). Many servers reject this or mark the message as spam unless the account may send as that address.`
+                        : null;
+                },
+                currentPayload() {
+                    return JSON.stringify(this.toPayload());
+                },
+                dirty() {
+                    return !!this.saved && (this.currentPayload !== this.saved || !!this.password || this.clearPassword);
+                },
+                savedSmtp() {
+                    return !!this.saved && !!JSON.parse(this.saved).host;
+                },
+                savedRecipientCount() {
+                    return this.saved ? (JSON.parse(this.saved).recipients || []).length : 0;
+                }
+            },
+            async mounted() {
+                await this.load();
+            },
+            methods: {
+                toPayload() {
+                    const s = this.settings;
+                    return {
+                        host: (s.host || "").trim(),
+                        port: Number(s.port) || 0,
+                        security: s.security,
+                        allowInvalidCertificate: !!s.allowInvalidCertificate,
+                        username: (s.username || "").trim() || null,
+                        fromAddress: (s.fromAddress || "").trim(),
+                        fromName: (s.fromName || "").trim(),
+                        replyTo: (s.replyTo || "").trim() || null,
+                        timeoutSeconds: Number(s.timeoutSeconds) || 0,
+                        dailyReportEnabled: !!s.dailyReportEnabled,
+                        dailyReportTime: s.dailyReportTime || "",
+                        recipients: this.parsedRecipients.map(recipient => recipient.address),
+                        instanceName: (s.instanceName || "").trim(),
+                        applicationUrl: (s.applicationUrl || "").trim() || null
+                    };
+                },
+                applyResponse(body) {
+                    this.settings = Object.assign(emptySettings(), body.settings || {});
+                    this.settings.username = this.settings.username || "";
+                    this.settings.replyTo = this.settings.replyTo || "";
+                    this.settings.applicationUrl = this.settings.applicationUrl || "";
+                    this.recipientsText = (this.settings.recipients || []).join("\n");
+                    this.password = "";
+                    this.clearPassword = false;
+                    this.state = body.state || {};
+                    this.serverTimeZone = body.serverTimeZone || "";
+                    this.serverTimeNow = body.serverTimeNow || "";
+                    this.usingLegacy = !!body.usingLegacyAppSettingsSmtp;
+                    if (!this.testTo) this.testTo = body.currentUserEmail || "";
+                    this.saved = JSON.stringify(this.toPayload());
+                },
+                suggestPort() {
+                    const defaults = { StartTls: 587, SslOnConnect: 465, None: 25 };
+                    if ([25, 465, 587].includes(Number(this.settings.port)) && defaults[this.settings.security]) {
+                        this.settings.port = defaults[this.settings.security];
+                    }
+                },
+                async load() {
+                    this.loading = true;
+                    this.loadError = null;
+                    this.errors = [];
+                    this.savedAt = null;
+                    try {
+                        const response = await fetch("/api/admin/email");
+                        const body = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "GET");
+                        if (!response.ok) {
+                            this.loadError = this.fx.errorText(body, response);
+                            return;
+                        }
+                        this.applyResponse(body);
+                    } catch (error) {
+                        this.loadError = error.toString();
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                async save() {
+                    this.saving = true;
+                    this.errors = [];
+                    this.savedAt = null;
+                    const invalid = this.parsedRecipients.filter(recipient => !recipient.valid);
+                    if (invalid.length) {
+                        this.errors = invalid.map(recipient => `Recipient '${recipient.address}' is not a valid e-mail address.`);
+                        this.saving = false;
+                        return;
+                    }
+                    const payload = Object.assign(this.toPayload(), {
+                        password: this.password || null,
+                        clearPassword: this.clearPassword
+                    });
+                    try {
+                        const response = await fetch("/api/admin/email", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(payload)
+                        });
+                        const body = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "PUT");
+                        if (!response.ok) {
+                            this.errors = Array.isArray(body?.errors) ? body.errors : [this.fx.errorText(body, response)];
+                            return;
+                        }
+                        this.applyResponse(body);
+                        this.savedAt = new Date().toLocaleString();
+                    } catch (error) {
+                        this.errors = [error.toString()];
+                    } finally {
+                        this.saving = false;
+                    }
+                },
+                async post(url, payload) {
+                    const response = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload ?? {})
+                    });
+                    const body = await this.fx.readJson(response);
+                    this.lastResponse = this.fx.toRecord(response, "POST");
+                    return response.ok ? body : { success: false, message: this.fx.errorText(body, response) };
+                },
+                async sendTest() {
+                    this.testing = true;
+                    this.testResult = null;
+                    try {
+                        this.testResult = await this.post("/api/admin/email/test", { to: this.testTo || null });
+                    } catch (error) {
+                        this.testResult = { success: false, message: error.toString() };
+                    } finally {
+                        this.testing = false;
+                    }
+                },
+                async sendReport() {
+                    if (!window.confirm(`Send the daily report now to ${this.savedRecipientCount} recipient(s)?`)) return;
+                    this.sendingReport = true;
+                    this.reportResult = null;
+                    try {
+                        this.reportResult = await this.post("/api/admin/email/send-report");
+                        if (this.reportResult.delivery) this.state.lastDelivery = this.reportResult.delivery;
+                    } catch (error) {
+                        this.reportResult = { success: false, message: error.toString() };
+                    } finally {
+                        this.sendingReport = false;
+                    }
+                },
+                async loadPreview() {
+                    this.previewing = true;
+                    this.reportResult = null;
+                    try {
+                        const response = await fetch("/api/admin/email/preview");
+                        const body = await this.fx.readJson(response);
+                        this.lastResponse = this.fx.toRecord(response, "GET");
+                        if (!response.ok) {
+                            this.reportResult = { success: false, message: this.fx.errorText(body, response) };
+                            return;
+                        }
+                        this.preview = body;
+                    } catch (error) {
+                        this.reportResult = { success: false, message: error.toString() };
+                    } finally {
+                        this.previewing = false;
+                    }
+                }
+            }
+        }).component("response-viewer", window.fxUi.ResponseViewer).mount("#app");
+    </script>
+}

@@ -140,6 +140,26 @@ time zone + 10 minutes (MNB 12:00 Budapest, ECB 16:00 Frankfurt, BNR 13:00 Bucha
 server in Poland; earlier on a UTC server). Times before the bank's publication are flagged, because the worker would then
 import the previous day's rates. Only environments allowed for the company are offered.
 
+## E-mail and Daily Report
+
+**Admin → E-mail & daily report** (`/admin/email`, Admin role) configures the SMTP server used by the whole application
+(daily report and password-reset e-mails; the `Smtp` section of appsettings is only a fallback while nothing is saved there)
+and the daily report. Settings are stored in `importer.db`; the SMTP password is encrypted with the `keys/` key ring and
+never returned by the API.
+
+* SMTP: server, port, encryption (STARTTLS / SSL on connect / automatic / none), optional login, sender, Reply-To.
+  Sending uses MailKit. **Send test** sends a short message with the saved settings.
+* Daily report: send time (server local time), list of recipients, installation name and optional application URL.
+  **Preview** shows the report as it would be sent now, **Send now** sends it immediately without changing the schedule.
+  A missed report (API down) is sent when the API starts again the same day; a failed send is retried twice, 10 minutes apart.
+* Contents: the previous run of every scheduled company × environment pair (failed, partial and *missed* runs are errors),
+  manual imports of the last 24 hours, and the current status of the Worker (heartbeat written to `importer.db` every
+  minute; older than 5 minutes = not running), the bank sources and every enabled IFS environment.
+* Subject: `ERRORS (n) | <name> daily import report <date>` when there are errors; otherwise
+  `<name> daily import report <date> | all OK` (or `| OK, n warnings`) – the word ERRORS does not appear.
+* Deliverability: multipart text + HTML, no images or scripts, Message-ID in the sender domain, `Auto-Submitted:
+  auto-generated`. Send through an authenticated company mail server from an address of a domain with SPF, DKIM and DMARC.
+
 ## API
 
 All endpoints require sign-in; imports and configuration changes require the `Admin` or `PowerAdmin` role.
@@ -151,6 +171,7 @@ All endpoints require sign-in; imports and configuration changes require the `Ad
 * `GET|PUT /api/company-profiles`
 * `GET|PUT /api/worker-schedule` – schedule entries are `environment + company + runAtLocalTime` (one per pair)
 * `GET /api/import-options`
+* `GET|PUT /api/admin/email`, `POST /api/admin/email/test`, `POST /api/admin/email/send-report`, `GET /api/admin/email/preview` (Admin)
 * Legacy: `POST /api/CurrencyRatesImport/current|date?company=...&environment=...&bankModule=...` – same pipeline;
   a `bankModule` different from the company profile is rejected
 

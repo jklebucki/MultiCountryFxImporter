@@ -1,0 +1,13 @@
+@{
+    var adminPath = Context.Request.Path.Value ?? string.Empty;
+
+    string TabClass(string href)
+        => adminPath.StartsWith(href, StringComparison.OrdinalIgnoreCase)
+            ? "px-4 py-2 rounded-lg bg-amber-500/20 border border-amber-500/60 text-white font-semibold"
+            : "px-4 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800/60 hover:text-white transition";
+}
+<nav class="mb-8 flex flex-wrap items-center gap-2 text-sm" aria-label="Administration">
+    <span class="mr-2 text-xs uppercase tracking-[0.3em] text-amber-200/70">Admin</span>
+    <a href="/admin/users" class="@TabClass("/admin/users")">Users</a>
+    <a href="/admin/email" class="@TabClass("/admin/email")">E-mail &amp; daily report</a>
+</nav>

@@ -99,6 +99,17 @@ public sealed class SqliteImportHistoryStore : IImportHistoryStore
         return await ReadEntriesAsync(command, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ImportHistoryEntry>> GetSinceAsync(DateTime sinceUtc, int take, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        // started_at_utc is stored in the round-trip format ("O", UTC), so text order is time order.
+        command.CommandText = $"SELECT {Columns} FROM import_runs WHERE started_at_utc >= $since ORDER BY id LIMIT $take;";
+        command.Parameters.AddWithValue("$since", DateTime.SpecifyKind(sinceUtc.ToUniversalTime(), DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$take", Math.Clamp(take, 1, 5000));
+        return await ReadEntriesAsync(command, cancellationToken);
+    }
+
     private async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(_connectionString);

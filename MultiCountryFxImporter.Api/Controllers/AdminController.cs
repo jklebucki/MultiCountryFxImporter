@@ -62,6 +62,13 @@ public class AdminController : Controller
         return View("~/Views/Admin/Users.cshtml", viewModel);
     }
 
+    /// <summary>SMTP server and daily report settings (data via <c>/api/admin/email</c>).</summary>
+    [HttpGet("/admin/email")]
+    public IActionResult Email()
+    {
+        return View("~/Views/Admin/Email.cshtml");
+    }
+
     [HttpPost("/admin/users/create")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateUser(string userName, string email, string password, string[] roles, bool requireReset)

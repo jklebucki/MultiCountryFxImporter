@@ -58,6 +58,7 @@ builder.Services.AddHttpClient<BnrImporter>(client =>
 // worker-schedule.json on its first start; until then the worker reads that file read-only.
 var importerDbPath = Path.Combine(scheduleDirectory, ImporterDatabase.FileName);
 builder.Services.AddSingleton<IImportConfigStore>(_ => new SqliteImportConfigStore(importerDbPath, schedulePath, allowInitialize: false));
+builder.Services.AddSingleton<IWorkerHeartbeatStore>(_ => new SqliteWorkerHeartbeatStore(importerDbPath));
 builder.Services.AddSingleton<IWorkerRunStateStore>(_ => new SqliteWorkerRunStateStore(
     importerDbPath,
     Path.Combine(builder.Environment.ContentRootPath, "worker-run-state.json"),

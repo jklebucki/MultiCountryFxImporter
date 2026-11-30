@@ -49,7 +49,8 @@
                 <a href="/about" class="@NavClass("/about")">About</a>
                 @if (isAuthenticated && User!.IsInRole("Admin"))
                 {
-                    <a href="/admin/users" class="px-4 py-2 rounded-full border border-amber-500/60 text-amber-100 hover:bg-amber-500/20 transition">
+                    var adminActive = path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase);
+                    <a href="/admin/users" class="px-4 py-2 rounded-full border border-amber-500/60 text-amber-100 transition @(adminActive ? "bg-amber-500/25 text-white" : "hover:bg-amber-500/20")">
                         Admin
                     </a>
                 }
