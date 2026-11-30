@@ -116,6 +116,34 @@ public class CurrencyRatesApiClientTests
     }
 
     [Fact]
+    public async Task FailedCurrencyCodes_CarryTheReasonTheBridgeGave()
+    {
+        AddEnvironment("SZKOL", IfsAuthType.None);
+        var handler = new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.BadGateway)
+        {
+            Content = new StringContent("IFS returned 401 (Unauthorized).")
+        });
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(handler).GetCompanyCurrenciesAsync("SZKOL", "BEL", CancellationToken.None));
+
+        Assert.Equal("CurrencyRates API returned 502: IFS returned 401 (Unauthorized).", ex.Message);
+        Assert.Equal(HttpStatusCode.BadGateway, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task FailedCurrencyCodes_WithoutBody_UseTheReasonPhrase()
+    {
+        AddEnvironment("SZKOL", IfsAuthType.None);
+        var handler = new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(handler).GetCompanyCurrenciesAsync("SZKOL", "BEL", CancellationToken.None));
+
+        Assert.Equal("CurrencyRates API returned 500: Internal Server Error", ex.Message);
+    }
+
+    [Fact]
     public async Task UnknownEnvironment_FallsBackToHttpClientBaseAddress()
     {
         var handler = OkCurrencies();

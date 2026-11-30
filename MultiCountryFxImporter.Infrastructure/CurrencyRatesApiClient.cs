@@ -54,8 +54,10 @@ public class CurrencyRatesApiClient : ICurrencyRatesApiClient
             return request;
         }, timeout.Token);
         var content = await response.Content.ReadAsStringAsync(timeout.Token);
-
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw Failure(response, content);
+        }
 
         if (string.IsNullOrWhiteSpace(content))
         {
@@ -104,8 +106,7 @@ public class CurrencyRatesApiClient : ICurrencyRatesApiClient
         var content = await response.Content.ReadAsStringAsync(timeout.Token);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException(
-                $"CurrencyRates API returned {(int)response.StatusCode}: {Truncate(content, 200)}", null, response.StatusCode);
+            throw Failure(response, content);
         }
 
         return string.IsNullOrWhiteSpace(content)
@@ -310,6 +311,19 @@ public class CurrencyRatesApiClient : ICurrencyRatesApiClient
     }
 
     private static string EnsureTrailingSlash(string url) => url.EndsWith('/') ? url : url + "/";
+
+    /// <summary>
+    /// The error for a failed CurrencyRates API call, carrying the status and the reason the bridge gave
+    /// (for example "IFS returned 401 (Unauthorized)."), which <see cref="HttpResponseMessage.EnsureSuccessStatusCode"/> would drop.
+    /// </summary>
+    private static HttpRequestException Failure(HttpResponseMessage response, string content)
+    {
+        var reason = string.IsNullOrWhiteSpace(content) ? response.ReasonPhrase : Truncate(content.Trim(), 200);
+        var message = string.IsNullOrWhiteSpace(reason)
+            ? $"CurrencyRates API returned {(int)response.StatusCode}."
+            : $"CurrencyRates API returned {(int)response.StatusCode}: {reason}";
+        return new HttpRequestException(message, null, response.StatusCode);
+    }
 
     private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length] + "…";
 
